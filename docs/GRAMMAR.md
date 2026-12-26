@@ -6821,6 +6821,33 @@ the host's, and it is honest:
   concurrently commits the byte-identical `tracepin.Record` a serial replay
   commits over the same admission order. Admission order is trace order;
   nothing untraced can enter the record.
+- **The time-window carve-out is named (V-1, 2026-12-24).** Time-window
+  queries — `rows_since(t)` — are SCHEDULE-OBSERVABLE: a request's result
+  depends on its admission position relative to other requests' writes, not on
+  its inputs alone. The program-identity property's "given the store state R
+  observes" implication is here stated as an explicit boundary. Under a
+  freely-overlapping serve the dependence runs through the store's own
+  serialization, in two places: which writes a read observes, and the
+  `created_at` stamp a write receives (the stamp is the foreign child's own
+  clock read at the moment the write's db call executes — the foreign clock is
+  authoritative, no caller `now` rides the wire — so the moment a body's db
+  call lands relative to other requests' writes is the schedule's, not
+  σ's). Neither is a concurrency defect — both
+  are the database's own time semantics, identical to what a serial server
+  serving the same interleaving would produce — but the corpus and the
+  parity net provably cannot catch a divergence that is legal by the time
+  semantics, so the boundary is named rather than claimed away. The
+  deterministic-interleaving pin
+  (`cmd/belay/serve_concurrent_rows_since_test.go`) makes the boundary
+  testable anyway: the harness's admission FIFO owns the order, the same
+  admission order σ run twice on two fresh runtimes yields identical
+  `rows_since` results (the goroutine lottery excluded because the harness
+  admits each request only after the previous one's response), and two
+  IDENTICAL window requests at different σ positions legally observe
+  different results — pinned. The deeper snapshot-semantics fork — a
+  request's `rows_since` sees exactly the writes admitted before it — is
+  recorded as deferred design (design-concurrency §4.3's fork list) until a
+  customer needs deterministic time-window reads.
 - **The honest ceilings.** The bound governs evaluation, not the database: db
   throughput stays one child round-trip at a time (the child is the
   single-writer serialization point; the future child pool is the I8 rider).
