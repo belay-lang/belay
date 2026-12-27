@@ -174,12 +174,14 @@ The indexer unblocks after **I1** (its ingest rides the bulk keyed surface); its
 
 ---
 
-## §9. Open questions
+## §9. Open questions — RESOLVED (the owner's four flag rulings, 2026-12-26)
 
-- **OQ-1 — the taint-predicate breadth.** The ruling names `contains`; the design generalizes to the String *predicate* family (`contains`, `contains_fold`, `starts_with`, `ends_with` — the `Bool`-returning, content-free results) by the same "comparisons on tainted data produce untainted booleans" property. Owner decision: extend to the full predicate family (recommended — one property, one rule) or ship `contains`/`contains_fold` alone and extend later. The design is written family-wide; trimming to two is a one-line check-split change.
-- **OQ-2 — `delete_for_key`'s bulk result shape.** `Result<Unit, DbError>` (all-or-nothing, no count — the design's choice) vs `Result<Int, DbError>` (deleted count, which contradicts all-or-nothing). The design picks `Unit`; the owner confirms or overrides in I1's first commit.
-- **OQ-3 — the `sort_by` projection type.** `sort_by(f: T -> K)` (a function projection, the general form) vs `sort_by(.field)` (an atom selector, the aggregate-family's `.field` shape). The design picks the function projection (it sorts *any* `List<T>`, not just rows); the atom form is a later sugar if a consumer names it. Owner confirms the function spelling in I4.
-- **OQ-4 — where the "names the repair" standard lives.** A new `diagnostics` block vs a checker-block paragraph. The design leans to the checker block (the E-code machinery already lives there); the increment decides.
+All four flags are resolved by the owner at I1's opening; the rulings are binding on the increments named.
+
+- **OQ-1 — the taint-predicate breadth → the FULL predicate family.** The ruling: the breadth is the *full predicate family* — `contains`, `contains_fold`, `starts_with`, `ends_with` all accept `Tainted` receivers/arguments (one property — "comparisons on tainted data produce untainted booleans" — covers them all; there is no contains-only first slice). The design is written family-wide already (§3); I2's work list is amended by this record: the checker's `String`-method dispatch admits taint for all four predicates, and the I2 pins cover the family, not two of it.
+- **OQ-2 — `delete_for_key`'s bulk result shape → `Result<Unit, DbError>`.** The ruling: all-or-nothing, no count — the bulk delete either removes every key in the call or rolls the whole call back, and a count would be a lie under all-or-nothing (§2's reasoning stands, now owner-confirmed). The single form's shape is unchanged; the bulk form adds no count surface.
+- **OQ-3 — the `sort_by` projection type → the function projection.** The ruling: `sort_by(f: T -> K)` — a function projection, the general form (it sorts *any* `List<T>`, not just rows); the atom-selector form is a later sugar if a consumer names it. I4 builds the function spelling.
+- **OQ-4 — where the "names the repair" standard lives → the checker block.** The ruling: the standard is a paragraph in `docs/agent/blocks/checker.md` (the E-code machinery already lives there — the checker block is the diagnostics' home); no new `diagnostics` block is minted. §6's "the increment decides" is decided: the checker block carries it (I5).
 
 ---
 
