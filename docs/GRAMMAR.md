@@ -4692,6 +4692,29 @@ key duplicates a sibling's in the same call is refused at check; a duplicate
 against stored rows is the store's native conflict, surfaced as the replace
 (above) — the upsert IS the duplicate-key story.
 
+**The scoped keyed deletes (record-surface §14, R13, landed).** The keyed
+family also rides the table-scoped handle `Records.scoped(p)`, where the
+Principal question disappears: the handle IS the derived scope and its table
+binding names the table, so its verbs take the key with NO Principal and the
+bare-key ambiguity (N declared schemas, a key carrying no table tag) cannot
+arise. `s.delete_for_key(key)` deletes by the key; **`s.delete_for_key(ks)`
+admits a RUNTIME-BUILT `List<K>`** — any typed list value (an annotated `let`
+binding, a call's result, a projection), not just a call-site literal — whose
+ELEMENT type must match the handle's key field exactly as the single form's
+argument does; the list rides the same chunked all-or-nothing per-call
+transaction (the result stays `Result<Unit, DbError>`, a zero-affected key
+denies the whole call with no count surface, and a failing key rolls back the
+keys the call deleted before it). `s.row_for_key(key)` joins the handle too
+(the machinery is identical; its list form remains not-a-named-need — a list
+argument refuses `E_TYPE`). The table-unbound `DbScope` (`db.scoped(p)`)
+cannot address a bare key — its keyed-verb call refuses naming the handle
+mint as the repair — and a keyless table refuses both surfaces at check
+(`E_TYPE`, naming the schema). The bare-key `db.delete_for_key(p, key)`
+spellings are unchanged: bulk on the bare verbs stays list-LITERAL-only
+(the runtime-built list admission is the scoped handle's, where the table
+binding makes the element-type judgment exact), and `row_for_key(p, key)`
+stays single.
+
 **Updates merge, never replace.** `update_for` overlays the fields a request
 names onto the stored row; a field it does not name keeps its value. A partial
 update therefore cannot silently drop `tag`/`value` (the earlier whole-row

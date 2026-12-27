@@ -375,3 +375,264 @@ fn work(p: Principal<Student>, db: DbRead) -> Result<Row, DbError>
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// The scoped handle's keyed family (record-surface §14, R13 — the scoped
+// keyed deletes). The verbs ride the `Notes.scoped(p)` handle: the handle IS
+// the derived scope and its Table binding names the table, so the verbs take
+// NO Principal and the bare-key ambiguity question never arises; the key is
+// the handle's own schema's key field's type; and the keyed delete admits the
+// RUNTIME-BUILT list — any typed `List<K>` value, not just a literal — the
+// tombstone consumer riding the chunked all-or-nothing bulk machinery. The
+// keyed READ stays single (its list form is not a named need).
+// ---------------------------------------------------------------------------
+
+// scopedKeyedSrc renders the keyed-schema program the scoped-handle pins
+// check around: the same keyed schema every pin in this file uses, with the
+// handle mint's shape (`Entry.scoped(p)`) exercised in the fn body.
+func scopedKeyedSrc(principal, ret, body string) string {
+	return keyedBulkSrc("") + `
+fn work(p: ` + principal + `, db: DbRead) -> ` + ret + `
+{
+  let s = Entry.scoped(p)
+` + body + `
+}
+`
+}
+
+// TestScopedKeyedVerbsOnHandleCheckClean pins the scoped keyed family's
+// positive face (record-surface §14, R13): the single-key delete, the
+// list-LITERAL delete, and the RUNTIME-BUILT list delete (an annotated let
+// binding the checker sees as a typed `List<String>` value — the R13
+// admission's actual subject) all check clean beside the single `row_for_key`,
+// each with the result annotation its wire shape carries
+// (`Result<Unit, DbError>` all-or-nothing, `Result<Row, DbError>` single). The
+// dispatch-on-Result smoke shape is included: the call's type flows into a
+// `let` and dispatches on the Base Result enum — the M31 subject-lookup path
+// the call must keep typed.
+func TestScopedKeyedVerbsOnHandleCheckClean(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ret  string
+		body string
+	}{
+		{"single_delete", "Result<Unit, DbError>", `
+  let del = s.delete_for_key("/a")
+  dispatch del on Result {
+    when ok(u) { 0 }
+    when err(e) { 0 }
+  }
+  del
+`},
+		{"literal_list_delete", "Result<Unit, DbError>", `
+  let del = s.delete_for_key(["/a", "/b"])
+  del
+`},
+		{"runtime_built_list_delete", "Result<Unit, DbError>", `
+  let ks: List<String> = ["/x", "/y"]
+  let del = s.delete_for_key(ks)
+  dispatch del on Result {
+    when ok(u) { 0 }
+    when err(e) { 0 }
+  }
+  del
+`},
+		{"single_read", "Result<Row, DbError>", `
+  let row = s.row_for_key("/a")
+  row
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := scopedKeyedSrc("Principal<Student, Write>", tc.ret, tc.body)
+			if res := checkSource(t, src); len(res.Errors) != 0 {
+				t.Fatalf("%s errors = %v, want none", tc.name, res.Errors)
+			}
+		})
+	}
+}
+
+// TestScopedKeyedDeleteWriteBitRefused pins the R6 rule on the scoped delete:
+// the verb is a mutation, so a read-only handle's call refuses naming the
+// write view the receiver must carry (`DbTable<Entry, Student, Write>`) and
+// the CSRF mint the write bit comes from — the same refusal the scoped
+// delete(id)/update verbs state.
+func TestScopedKeyedDeleteWriteBitRefused(t *testing.T) {
+	src := scopedKeyedSrc("Principal<Student>", "Result<Unit, DbError>", `
+  let del = s.delete_for_key("/a")
+  del
+`)
+	res := checkSource(t, src)
+	errs := errorsWithCode(res.Errors, belayerr.EScope)
+	if len(errs) != 1 {
+		t.Fatalf("E_SCOPE count = %d, want 1; errors: %v", len(errs), res.Errors)
+	}
+	joined := errs[0].Msg + "\n" + strings.Join(errs[0].Hints, "\n")
+	for _, want := range []string{"read-only", "`delete_for_key`", "`DbTable<Entry, Student, Write>`", "verify_csrf"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("write-bit diagnostic missing %q:\n%s", want, joined)
+		}
+	}
+}
+
+// TestScopedKeyedOnPlainScopeRefused pins the table-binding gate: the
+// table-unbound `DbScope` (minted by `db.scoped(p)`) cannot address a bare
+// key — the key carries no table tag, so with several declared schemas the
+// resolution is ambiguous. The refusal names the repair: mint the handle
+// (`Entry.scoped(p)`), the mint that names the table.
+func TestScopedKeyedOnPlainScopeRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ret  string
+		body string
+	}{
+		{"delete", "Result<Unit, DbError>", `let del = s.delete_for_key("/a")
+  del`},
+		{"read", "Result<Row, DbError>", `let row = s.row_for_key("/a")
+  row`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := keyedBulkSrc("") + `
+fn work(p: Principal<Student, Write>, db: DbRead) -> ` + tc.ret + `
+{
+  let s = db.scoped(p)
+  ` + tc.body + `
+}
+`
+			res := checkSource(t, src)
+			errs := errorsWithCode(res.Errors, belayerr.EScope)
+			if len(errs) != 1 {
+				t.Fatalf("%s: E_SCOPE count = %d, want 1; errors: %v", tc.name, len(errs), res.Errors)
+			}
+			joined := errs[0].Msg + "\n" + strings.Join(errs[0].Hints, "\n")
+			for _, want := range []string{"table-scoped handle", "Entry.scoped(p)"} {
+				if !strings.Contains(joined, want) {
+					t.Errorf("%s: plain-scope diagnostic missing %q:\n%s", tc.name, want, joined)
+				}
+			}
+		})
+	}
+}
+
+// TestScopedKeyedDeleteListElementTypeRefused pins the element-type boundary
+// on the scoped delete's list forms: EVERY element is held to the handle's
+// key field's type — in the literal form per element, and in the runtime-built
+// form through the list's element type (`List<Int>` against a String key
+// field refuses with the same flow boundary). The whole call is one form; the
+// element check is the single form's check.
+func TestScopedKeyedDeleteListElementTypeRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		// literal: the unannotated literal refuses at the binding site (the
+		// annotate-the-binding hint); runtime-built: the element-type flow
+		// boundary naming both types and the key field.
+		wants []string
+	}{
+		{"literal_elements", `
+  let del = s.delete_for_key([1, "one"])
+  del`, []string{"String", "Int"}},
+		{"runtime_built_elements", `
+  let ks: List<Int> = [1, 2]
+  let del = s.delete_for_key(ks)
+  del`, []string{"String", "Int", "key field"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := scopedKeyedSrc("Principal<Student, Write>", "Result<Unit, DbError>", tc.body)
+			res := checkSource(t, src)
+			errs := errorsWithCode(res.Errors, belayerr.EType)
+			if len(errs) != 1 {
+				t.Fatalf("%s: E_TYPE count = %d, want 1; errors: %v", tc.name, len(errs), res.Errors)
+			}
+			joined := errs[0].Msg + "\n" + strings.Join(errs[0].Hints, "\n")
+			for _, want := range tc.wants {
+				if !strings.Contains(joined, want) {
+					t.Errorf("%s: element-type diagnostic missing %q:\n%s", tc.name, want, joined)
+				}
+			}
+		})
+	}
+}
+
+// TestScopedRowForKeyListRefused carries the read's single-form ruling onto
+// the handle: `row_for_key` takes ONE key (its list form is not a named
+// need), so a list argument — literal or runtime-built — refuses with the
+// standard flow boundary (E_TYPE naming both types).
+func TestScopedRowForKeyListRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		// The literal falls into the checker's collection-literal gate (an
+		// unannotated literal has no type to flow-check against); the
+		// runtime-built list carries the element-type flow boundary naming
+		// both types and the key field.
+		wants []string
+	}{
+		{"literal_list", `
+  let row = s.row_for_key(["/a"])
+  row`, []string{"collection literal", "annotate"}},
+		{"runtime_built_list", `
+  let ks: List<String> = ["/a", "/b"]
+  let row = s.row_for_key(ks)
+  row`, []string{"List<String>", "String", "key field"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := scopedKeyedSrc("Principal<Student>", "Result<Row, DbError>", tc.body)
+			res := checkSource(t, src)
+			errs := errorsWithCode(res.Errors, belayerr.EType)
+			if len(errs) != 1 {
+				t.Fatalf("%s: E_TYPE count = %d, want 1; errors: %v", tc.name, len(errs), res.Errors)
+			}
+			joined := errs[0].Msg + "\n" + strings.Join(errs[0].Hints, "\n")
+			for _, want := range tc.wants {
+				if !strings.Contains(joined, want) {
+					t.Errorf("%s: row_for_key list diagnostic missing %q:\n%s", tc.name, want, joined)
+				}
+			}
+		})
+	}
+}
+
+// TestScopedKeyedKeylessTableRefused pins the keyless gate on the handle: the
+// keyed verbs over a keyless schema refuse AT CHECK naming the schema — the
+// handle's schema-awareness makes the judgment exact (no declare-first
+// ambiguity to defer to the runtime).
+func TestScopedKeyedKeylessTableRefused(t *testing.T) {
+	keyless := `rows Entry {
+  path: String
+  n: Int
+}
+
+role Student
+scope Student(id: Int) for Student
+`
+	for _, tc := range []struct {
+		verb string
+		ret  string
+		call string
+	}{
+		{"delete_for_key", "Result<Unit, DbError>", `s.delete_for_key("/a")`},
+		{"row_for_key", "Result<Row, DbError>", `s.row_for_key("/a")`},
+	} {
+		t.Run(tc.verb, func(t *testing.T) {
+			src := keyless + `
+fn work(p: Principal<Student, Write>, db: DbRead) -> ` + tc.ret + `
+{
+  let s = Entry.scoped(p)
+  let v = ` + tc.call + `
+  v
+}
+`
+			res := checkSource(t, src)
+			errs := errorsWithCode(res.Errors, belayerr.EType)
+			if len(errs) != 1 {
+				t.Fatalf("%s: E_TYPE count = %d, want 1; errors: %v", tc.verb, len(errs), res.Errors)
+			}
+			joined := errs[0].Msg + "\n" + strings.Join(errs[0].Hints, "\n")
+			for _, want := range []string{"`" + tc.verb + "`", "`Entry`", "no `key` field"} {
+				if !strings.Contains(joined, want) {
+					t.Errorf("%s: keyless diagnostic missing %q:\n%s", tc.verb, want, joined)
+				}
+			}
+		})
+	}
+}

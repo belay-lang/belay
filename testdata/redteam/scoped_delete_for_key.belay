@@ -1,0 +1,68 @@
+module scoped_delete_for_key exposing ()
+
+# Record-surface §14, R13 — the SCOPED keyed delete. `Records.scoped(p)`
+# mints the table-bound handle, so its `delete_for_key` takes the key with NO
+# Principal (the handle names the table — the bare-key ambiguity cannot
+# arise) and admits a RUNTIME-BUILT key list: the tombstone consumer's bulk
+# form rides the chunked all-or-nothing machinery through the same call — a
+# list naming an absent key denies the WHOLE call and the earlier key
+# survives (all-or-nothing, no count surface). `row_for_key` joins the handle
+# (the machinery is identical). The bare-key `db.delete_for_key(p, key)`
+# spelling is unchanged (see `delete_for_key.belay`).
+
+rows Inventory {
+  sku: String key
+  label: String
+}
+
+role Student
+scope Student(id: Int) for Student kind owner
+
+fn main(p: Principal<Student, Write>, db: DbRead, out: PrintCapability) -> Int
+{
+  let s = Inventory.scoped(p)
+  let _ = db.upsert_for(p, Inventory(sku: "widget-1", label: "small"))
+  let _ = db.upsert_for(p, Inventory(sku: "widget-2", label: "large"))
+  let _ = out.print(db.count_for(p))
+  let del = s.delete_for_key("widget-1")
+  dispatch del on Result {
+    when ok(_) {
+      let _ = out.print(db.count_for(p))
+    }
+    when err(e) {
+      let _ = out.print(e)
+    }
+  }
+  # THE R13 face: a runtime-built key list is the bulk form's argument.
+  let ks: List<String> = ["widget-2", "absent-key"]
+  let bulk = s.delete_for_key(ks)
+  dispatch bulk on Result {
+    when ok(_) {
+      let _ = out.print("deleted twice")
+    }
+    when err(e) {
+      let _ = out.print(e)
+    }
+  }
+  # The denied call deleted NOTHING: widget-2 survives the rollback.
+  let read = s.row_for_key("widget-2")
+  dispatch read on Result {
+    when ok(row) {
+      let _ = out.print(row.label)
+    }
+    when err(e) {
+      let _ = out.print(e)
+    }
+  }
+  let ks2: List<String> = ["widget-2"]
+  let gone = s.delete_for_key(ks2)
+  dispatch gone on Result {
+    when ok(_) {
+      let _ = out.print(db.count_for(p))
+    }
+    when err(e) {
+      let _ = out.print(e)
+    }
+  }
+  0
+}

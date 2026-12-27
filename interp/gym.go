@@ -1525,18 +1525,9 @@ func (c *gymCap) callDBInner(method string, args []Value, line, col int) (Value,
 		if terr != nil {
 			return nil, terr
 		}
-		schema := c.g.rowsSchemaForTable(table)
-		keyField := ""
-		if schema != nil && len(schema.KeyFields) > 0 {
-			keyField = schema.KeyFields[0]
-		}
-		if keyField == "" {
-			return nil, belayerr.Runtime(line, col,
-				"`"+method+"` addresses table `"+table+"`, which declares no `key` field", []string{
-					"mark the natural key: `rows " + schemaNameFor(table, schema) + " { path: String key, ... }`",
-					"the keyed verbs conflict on the table's natural key; a keyless table refuses them",
-					"the record-surface arc (design-record-surface §4.3): never a silent plain insert",
-				}...)
+		keyField, kerr := keyedKeyField(c.g, table, method, line, col)
+		if kerr != nil {
+			return nil, kerr
 		}
 		// The keyed delete's collections form (consumer-feedback arc I1,
 		// design-consumer-feedback §2 — R12, ruling 2): a List argument is

@@ -232,6 +232,59 @@ func (in *Interp) dispatchScopeInner(sv ScopeValue, method string, args []Value,
 			return resultErrDb("denied"), nil
 		}
 		return resultOK(UnitValue{}), nil
+	case "row_for_key", "delete_for_key":
+		// The keyed family on the table-scoped handle (record-surface §14,
+		// R13 — the scoped keyed deletes). The handle's Table binding names
+		// the table, so the bare-key ambiguity question (N declared schemas,
+		// no table tag on a key) never arises — dbTableFor validates the
+		// bound table directly; a checker-bypassed table-unbound scope falls
+		// back to the ordinary declare-first/ambiguity resolution. The key
+		// field comes from the declared schema the table resolves to; a
+		// keyless table is refused loudly (the belt behind the checker's
+		// check-time refusal). The write bit is enforced at the store seam
+		// exactly as delete's is (a read scope's delete answers denied).
+		if err := wantArgs("DbScope", method, args, 1, line, col); err != nil {
+			return nil, err
+		}
+		table, terr := in.gym.dbTableFor(sv, line, col)
+		if terr != nil {
+			return nil, terr
+		}
+		keyField, kerr := keyedKeyField(g, table, method, line, col)
+		if kerr != nil {
+			return nil, kerr
+		}
+		// The keyed delete's collections form on the handle (§14 R13): a
+		// List argument — runtime-built included — rides the bulk keyed
+		// path, ONE call chunked across the child's frames by measured
+		// size, all-or-nothing, the result Unit with no count. A key that
+		// is absent or out-of-scope denies the WHOLE call (the single
+		// form's answer — the scope stays no-existence-oracle). The
+		// tombstone consumer's bounded per-key loop becomes ONE call.
+		if method == "delete_for_key" {
+			if list, ok := args[0].(ListValue); ok {
+				keys := make([]*RowValue, 0, len(list))
+				for _, el := range list {
+					keys = append(keys, &RowValue{Fields: map[string]Value{keyField: el}})
+				}
+				if !g.db.BulkDeleteForKey(table, sv, g.nowMillis(), keys) {
+					return resultErrDb("denied"), nil
+				}
+				return resultOK(UnitValue{}), nil
+			}
+		}
+		key := &RowValue{Fields: map[string]Value{keyField: args[0]}}
+		if method == "row_for_key" {
+			row, ok := g.db.RowForKey(table, sv, g.nowMillis(), key)
+			if !ok {
+				return resultErrDb("denied"), nil
+			}
+			return resultOK(row), nil
+		}
+		if !g.db.DeleteForKey(table, sv, g.nowMillis(), key) {
+			return resultErrDb("denied"), nil
+		}
+		return resultOK(UnitValue{}), nil
 	case "narrow":
 		if err := wantArgs("DbScope", method, args, 0, line, col); err != nil {
 			return nil, err
@@ -241,7 +294,25 @@ func (in *Interp) dispatchScopeInner(sv ScopeValue, method string, args []Value,
 	}
 	return nil, belayerr.Runtime(line, col,
 		"`DbScope` has no method `"+method+"`",
-		"available: rows, row(id), count, sum(field), avg(field), min(field), max(field), count_by(group), sum_by(group, field), avg_by(group, field), min_by(group, field), max_by(group, field), insert(row), update(id, row), delete(id), narrow")
+		"available: rows, row(id), count, sum(field), avg(field), min(field), max(field), count_by(group), sum_by(group, field), avg_by(group, field), min_by(group, field), max_by(group, field), insert(row), update(id, row), delete(id), narrow, row_for_key(key), delete_for_key(key | List<key>)")
+}
+
+// keyedKeyField resolves the declared natural-key field of the table a keyed
+// verb resolved to, refusing loudly when the table declares none (the belt
+// behind the checker's keyless refusal — the runtime never answers a keyed
+// verb with a guessed key). Shared by the bare capability verbs' keyed case
+// and the scoped handle's, so both surfaces refuse with the same text.
+func keyedKeyField(g *Gym, table, method string, line, col int) (string, *belayerr.Err) {
+	schema := g.rowsSchemaForTable(table)
+	if schema != nil && len(schema.KeyFields) > 0 {
+		return schema.KeyFields[0], nil
+	}
+	return "", belayerr.Runtime(line, col,
+		"`"+method+"` addresses table `"+table+"`, which declares no `key` field", []string{
+			"mark the natural key: `rows " + schemaNameFor(table, schema) + " { path: String key, ... }`",
+			"the keyed verbs conflict on the table's natural key; a keyless table refuses them",
+			"the record-surface arc (design-record-surface §4.3): never a silent plain insert",
+		}...)
 }
 
 // tableBound merges a row literal's table tag into a scope selector

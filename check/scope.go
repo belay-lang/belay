@@ -1792,6 +1792,83 @@ func (c *checker) checkDbReceiverMethod(fs *FunctionSummary, scope *Scope, x *sy
 		}
 		c.checkScopedKey(fs, scope, x, 0, method, key, keyOK, UnknownType())
 		return ResultType(UnitType(), Type{Text: "DbError"})
+	case "row_for_key", "delete_for_key":
+		// The keyed family joins the handle (record-surface §14, R13 — the
+		// scoped keyed deletes). The verbs take NO Principal: the handle IS
+		// the derived scope, and its Table binding names the table — the
+		// bare-key ambiguity question (N declared schemas, no table tag on a
+		// key) never arises here. The key argument is the handle's own
+		// schema's key field's type, and the keyed delete admits the
+		// RUNTIME-BUILT list: any typed `List<K>` value (not just a literal)
+		// is the bulk form's argument, its element type held to the key
+		// field exactly as the single form's is — the tombstone consumer
+		// rides the chunked all-or-nothing bulk machinery through the same
+		// call. The keyed READ stays single (its list form is not a named
+		// need — ruling carried over from the bare verbs).
+		c.expectArgs(x, method, 1)
+		if r.kind != "DbTable" || r.table == "" {
+			// The table-unbound DbScope cannot address a bare key: the key
+			// carries no table tag, so with several declared schemas the
+			// resolution is ambiguous. The repair is the handle mint.
+			name := "the rows schema's name"
+			if rs, ok := c.keyedVerbSchema(); ok {
+				name = rs.Name
+			}
+			c.add(belayerr.Scope(x.Line, x.Col,
+				"`"+method+"` rides the table-scoped handle; a bare key carries no table tag, so the table-unbound `DbScope` cannot address one",
+				"mint the handle first: `let s = "+name+".scoped(p)` — the handle names the table and its verbs are schema-aware"))
+			return UnknownType()
+		}
+		if method == "delete_for_key" && !r.write {
+			c.add(belayerr.Scope(x.Line, x.Col,
+				"the receiver is read-only; `delete_for_key` needs `"+r.writeView()+"` (R6)",
+				"derive it from `p: Principal<R, Write>`",
+				"the write bit is minted only by `identity.verify_csrf`"))
+		}
+		schema := r.schema
+		if schema == nil || len(schema.KeyFields) == 0 {
+			c.add(belayerr.KeyedVerbNeedsKey(x.Line, x.Col, method, r.table))
+			if method == "row_for_key" {
+				return ResultType(Type{Text: "Row"}, Type{Text: "DbError"})
+			}
+			return ResultType(UnitType(), Type{Text: "DbError"})
+		}
+		if len(x.Args) < 1 {
+			// The HANDLER surface takes ONE argument (the key) — the Principal
+			// the bare verbs take is the handle itself. The guard guards the
+			// arity the case below indexes, never the bare form's two.
+			return UnknownType()
+		}
+		want := schema.Fields[schema.KeyFields[0]]
+		keyHint := "the key argument is the declared key field's type (`" + schema.KeyFields[0] + ": " + want.String() + "`)"
+		if list, ok := x.Args[0].(*syntax.ListExpr); ok {
+			// The literal collections form on the keyed delete: the list
+			// literal rides the bulk path (each element held to the key
+			// field's type). The keyed READ takes no list — its literal
+			// falls through to the single-key check below and refuses
+			// naming both types (collectionMismatch).
+			if method == "delete_for_key" {
+				c.checkExpr(fs, scope, list, ListType(want), "key argument to `"+method+"`")
+				return ResultType(UnitType(), Type{Text: "DbError"})
+			}
+		}
+		got := c.checkExpr(fs, scope, x.Args[0], UnknownType(), "key argument to `"+method+"`")
+		if method == "delete_for_key" {
+			if elem, ok := got.ListElem(); ok {
+				// THE R13 ADMISSION: a runtime-built `List<K>` — a typed
+				// list VALUE from a let, a call, a projection, not just a
+				// literal — is the bulk form's argument. Its ELEMENT type
+				// is what must match the handle's key field (the flow
+				// boundary is per element); the list itself is opaque.
+				c.expectType(scope, method, x.Args[0], elem, want, keyHint)
+				return ResultType(UnitType(), Type{Text: "DbError"})
+			}
+		}
+		c.expectType(scope, method, x.Args[0], got, want, keyHint)
+		if method == "row_for_key" {
+			return ResultType(Type{Text: "Row"}, Type{Text: "DbError"})
+		}
+		return ResultType(UnitType(), Type{Text: "DbError"})
 	case "narrow":
 		c.expectArgs(x, method, 0)
 		// R6 rule 3: narrow may only drop the Write bit, never change S.
@@ -1799,7 +1876,7 @@ func (c *checker) checkDbReceiverMethod(fs *FunctionSummary, scope *Scope, x *sy
 	}
 	c.add(belayerr.Scope(x.Line, x.Col,
 		"`"+r.kind+"` has no method `"+method+"`",
-		"available: rows, rows_since(t), row(id), count, update(id, row), insert(row), delete(id), narrow",
+		"available: rows, rows_since(t), row(id), count, update(id, row), insert(row), delete(id), narrow, row_for_key(key), delete_for_key(key | List<key>)",
 		"row access is always through the scope derived from the Principal"))
 	return UnknownType()
 }
