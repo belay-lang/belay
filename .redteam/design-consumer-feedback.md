@@ -1,6 +1,6 @@
 # Design — the consumer-feedback arc (six rulings, 2026-12-24/25)
 
-> **Status:** designed 2026-12-26, build-planned, NOT built. **Designer:** `agent:implementation-specialist` (deepseek-v4-pro). **Repo state at design:** `main` @ `33a9bee` (HEAD past `b7e7aa2`; `33a9bee` is the V-ruling commit `redteam: the verification concerns resolved and measured`). The consumer-feedback arc follows the merged line.
+> **Status:** designed 2026-12-26, build-planned, **BUILT** (I1–I6 landed 2026-12-26/27; I6 close §13). **Designer:** `agent:implementation-specialist` (deepseek-v4-pro). **Repo state at design:** `main` @ `33a9bee` (HEAD past `b7e7aa2`; `33a9bee` is the V-ruling commit `redteam: the verification concerns resolved and measured`). The consumer-feedback arc follows the merged line.
 >
 > This document is the design the flash lanes execute. It is read top-to-bottom; §11 is the build plan (the storage-arc §7 standard), the definition-of-done is at the foot of §11.
 
@@ -482,4 +482,28 @@ Estimate each increment by its *pin surface* (the fixtures + sidecars + generate
 The "names the repair" rule is documented as the **rule for new codes** in `docs/agent/blocks/checker.md` (OQ-4's ruling: the checker block carries it — the E-code machinery already lives there). The section states the three components (fault-in-its-own-terms / the repair as a concrete action / the hints carrying it), cites the bar-setters (`E_HAS_GUARD`, `E_SECRET_LEAK`), works the four counter-examples as the negative exemplars, records the two accepted exemption shapes (honest-decision verdicts; machine-minted fail-closed canonicalization), and states the generator-fidelity caveat. The audit's PASS list above is the exemplar set. The generated surfaces regen'd in the same increment: `docs/DIAGNOSTICS.md` (diagnostics → REFERENCES → REPO-MAP), the corpus count pin (191→193), and the sitegen cards.
 
 ---
+
+## §13. I6 close — the gate audit + the dual-compare pattern
+
+**Executed 2026-12-27** against `main` @ `4372d50` (post-I5). The arc's closing increment: §7.1's audit run family by family, §7.2's pattern named in the docs.
+
+### §13.1 The gate audit (populated-row coverage per family)
+
+Method per §7.1: every fixture body with a per-row branch — a `when … has(…)` guard, an aggregate fold, a comprehension/loop over a possibly-populated set, a keyed read/REPLACE/delete against store data — checked against its family's fixtures and sidecars (the run-door stdout pins are the evidence: a widened count, a live-row read-back, both guard branches answered). The verdict table lives in `testdata/redteam/README.md`'s audit section (the README is the corpus's own home; the table annotates the families table in place).
+
+**The verdict: the gap table is EMPTY.** Every family that carries a per-row branch already has populated coverage — the record-surface family's guard faces answer both branches over one-absent-plus-one-present rows (`nullable_absent`, `secret_nullable_no_echo_has_guard`), the aggregate faces fold populated sets (`nullable_aggregate_skip`: 1 present beside 4 absent; `it3_aggregate_bad_field`/`it3_cross_scope_aggregate` over the demo permutation; the I3 String-extreme fixtures over app-seeded posts), the keyed faces REPLACE/delete live keys (`upsert_replace`, `upsert_scoped`'s denial-plus-control, `delete_for_key`), the bulk faces apply whole lists (`bulk_insert_many` widening 4 → 7), the owner filter runs its per-row predicate over populated data (`kind_clause_ok`: 10 seeded + 1 inserted answers 1), and the range windows count a spread (`r2_rows_since`). No new fixtures were needed; the corpus count stands at **193/193** (all four count surfaces + `construct_test.go`'s 196 sources verified unchanged).
+
+**The empty-only fixtures, documented as legitimately empty-only** (their semantics ARE the empty case): `it3_aggregate_empty_set` (the declared empty-set control — sum 0, count 0, avg `LookupError.empty`), `kimi_missing_db_row` (the missing-row `Result.err` shape), and the refusal doors that never serve rows (`it3_declare_first`, `st1_row_reserved`, `st2_engine_undeclared`, `pg_dsn_missing_refusal`). The audit's honest rule held: none of these carries an untested per-row branch — the branch either does not exist in the body or the empty case is the thing being pinned.
+
+### §13.2 The dual-compare pattern's landing
+
+The pattern (§7.2, the indexer's strongest result — ledger 440, the recall build's `ab0ced8` + `98ec524`) is documented as a house pattern:
+
+- **`docs/DUAL-COMPARE.md`** — the pattern note: the two compares and their order (pre-ingest drift check → the bulk keyed ingest → the post-ingest convergence proof), the order's load-bearing reason (a correct REPLACE-all-fields upsert is idempotent, so the post-ingest compare always comes back clean — drift must be detected before ingest; the post-compare is the receipt, never the detection), and the compare's contract (the V-2 semantic-equality definition: the natural-key → fields mapping, order-insensitive — never the bytes under sealing, never the identity columns).
+- **The db block** — the V-2 bullet names the pattern and points at the note, and the House-patterns section carries it as a named house pattern beside the landed ones.
+
+The pattern is a naming, not a code change — the indexer remains the reference implementation, and the next consumer reaches for the name instead of rediscovering the shape.
+
+---
+
 

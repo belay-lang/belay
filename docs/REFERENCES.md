@@ -9,7 +9,7 @@ specification, and it is never hand-edited: change the source and run
 `go run ./cmd/belay refs`.
 
 - Distinct citation tokens: **151**
-- Citations: **3527** occurrences (Go comments and docs)
+- Citations: **3528** occurrences (Go comments and docs)
 - Resolved in-repo: **100** tokens
 - Defined outside the repository by design: **51** tokens
 
@@ -28,13 +28,13 @@ specification, and it is never hand-edited: change the source and run
 | Map record keys (RK) | 1 | 11 | 1 |
 | Iteration arc (IT) | 5 | 171 | 5 |
 | Multi-file project (MF) | 4 | 48 | 4 |
-| Deployment transport (RUN) | 5 | 135 | 4 |
+| Deployment transport (RUN) | 5 | 136 | 4 |
 | Trace pins (TP) | 3 | 35 | 1 |
 | Trust arc (TR) | 5 | 201 | 5 |
 | C backend and memory (C) | 3 | 42 | 2 |
 | Auth findings (F) | 9 | 33 | 1 |
 | Design decisions (D) | 24 | 137 | 0 |
-| **Total** | **151** | **3527** | **100** |
+| **Total** | **151** | **3528** | **100** |
 
 ## Index
 
@@ -1921,6 +1921,7 @@ Cited at:
 - `cmd/belay-db-pg/main.go`: 2
 - `cmd/belay-db/main.go`: 2, 70
 - `cmd/belay/run.go`: 405, 569, 596
+- `docs/DUAL-COMPARE.md`: 29
 - `docs/GRAMMAR.md`: 1339, 1837, 3895, 4450, 4452, 4922
 - `docs/HISTORY.md`: 279, 1265, 1267, 1294, 2497, 3170, 3398, 3401, 3404, 3598, 3600, 3602, 3870
 - `errors/errors.go`: 1069

@@ -68,3 +68,37 @@ in the same corpus execution.
 The raw, unpinned probe set that feeds this corpus lives in
 `.redteam/fixtures/` (see that directory's README); probes graduate here with
 a sidecar once the fix lands and the behavior is pinned.
+
+## The populated-row gate audit (consumer-feedback arc I6)
+
+**The rule (ledger 239, generalized):** *an empty-set smoke does not run the
+per-row branch.* Every fixture whose body branches per row — a `when …
+has(…)` guard, an aggregate fold, a comprehension or loop over a
+possibly-populated set, a keyed read/delete against store data — either
+exercises a populated store or is a declared empty-set control whose
+semantics ARE the empty case. A family whose per-row branch is untested by
+any fixture is a gap.
+
+Audited family by family against the table above (2026-12-27, HEAD
+`4372d50`): **the gap table is empty** — every family that carries a
+per-row branch has populated coverage, and the empty-only fixtures are
+exactly the declared controls named below. The corpus count is unchanged
+by this audit (no new fixtures were needed):
+
+| Family | Per-row branch? | Verdict |
+| --- | --- | --- |
+| `control_*`, `d02_*`, `eg*`, `f3/f5/f6`, `g01*/g03b/g05*/grok_*`, `hx_*`, `mf_*`, `p7/p9/p13`, `rk1_*`, `t1/t2/t3/t4`, `tp1/tp2`, `vb1/vb2`, `trusted_*`, `w2/w3` | none (taint, proof, capability, grammar, and refusal surfaces; literal-list loops only) | n/a — no per-row branch |
+| `db_insert_readback`, `db_secret_*` | yes (insert + read-back, the no-echo wrap) | populated ✓ (`db_insert_readback`: the insert widens the count 4 → 5; `db_secret_no_echo`: a live row's read-back wraps as `secret(Credentials.token)`; the lint/seam faces are check-door declarations) |
+| `it3_*` | yes (aggregates, the `s.rows()` fold) | populated ✓ (`aggregate_bad_field`, `cross_scope_aggregate`) + the declared empty-set control `it3_aggregate_empty_set` — legitimately empty-only: the empty-set aggregate semantics (sum 0, count 0, avg `LookupError.empty`) ARE the empty case |
+| `it5_*` | runloop form pins, check-door at the corpus tier | n/a at the corpus tier (the loop's run path — the gym fold, the bounded drain — is pinned by the run-door fixtures `f5_*` and `tp1/tp2`, whose committed traces drain real events: populated ✓) |
+| `kind_*` | yes (the owner filter over store rows) | populated ✓ (`kind_clause_ok`: 10 seeded + 1 inserted answers 1 — the filter's per-row predicate runs over populated data) |
+| `kimi_*` | single-row reads | `kimi_missing_db_row` is legitimately empty-only: the missing-row `Result.err` semantics ARE the absence case; the happy face is `kimi_missing_happy` |
+| `r2_rows_since` | yes (range windows) | populated ✓ (the 10-row demo spread; both windows counted) |
+| `secret_*` | refusals at their own doors | n/a for the refusal faces; `secret_nullable_no_echo_has_guard` carries the populated Secret face ✓ (one absent + one present row) |
+| `bulk_*` | yes (per-record application) | populated ✓ (a 3-record call widens the count by exactly 3; the torn-batch refusal refused whole) |
+| `nullable_*` | yes (the has-guard, the aggregate fold) | populated ✓ (`nullable_absent`: one absent + one present row, both guard branches; `nullable_aggregate_skip`: 1 present beside 4 absent) |
+| `key_declare`/`upsert_*`/`delete_for_key` | yes (keyed reads/REPLACE/deletes) | populated ✓ (`upsert_replace`'s wholesale REPLACE on a live key, `upsert_scoped`'s foreign-key denial + absent-key insert control, `delete_for_key`'s delete-then-miss) |
+| `st1_`, `st2_*`, `it3_declare_first`, `pg_*` | refusal doors (the child never serves rows) | legitimately empty-only: the semantics ARE the refusal (`E_ROW_RESERVED`, `E_ENGINE_UNDECLARED`, declare-first, the DSN refusal) |
+| `max_by_string_*`/`min_max_string_*`/`agg_string_*` | yes (the Ordered-domain folds) | populated ✓ (the app-seeded posts after the demo rows are cleared) + the check-time domain refusals |
+| `collection_*` | yes (sort/tail/slice over list elements) | populated ✓ (literal lists; the bypass control fails loudly at run) |
+| `w40_*` | scope-lifetime surfaces | n/a (the positive controls count; the rejects refuse at check) |
