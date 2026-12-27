@@ -501,10 +501,15 @@ The dependency spine: **I1 → I2** (upsert/delete_for_key need the key); **I3
 and I4 are independent** of I1/I2 and of each other (bulk touches the insert
 path + wire framing + child tx; nullable touches syntax + checker + read-back +
 aggregates); **I5 is independent** (a seam-name + docs); **I6 depends on all**.
-Parallel drafting is safe within an increment (file-level lanes); each increment
-LANDS alone (discipline §parallel-file-etiquette). Pause points: after I2 (the
-keyed surface is user-visible), after I4 (the record surface is complete), never
-mid-increment.
+accordingly. Parallel drafting is safe within an increment (file-level lanes);
+each increment LANDS alone (discipline §parallel-file-etiquette). Pause
+points: after I2 (the keyed surface is user-visible), after I4 (the record
+surface is complete), never mid-increment.
+
+> **Amended (2026-12-27):** the pulled riders — R13 scoped keyed deletes, R14
+> the run-door body-file option (§14) — join the pulled-increment queue: the
+> indexer pulls them when its purge/ingest costs demand. They are not I7+ of
+> this chain; they ride §14's own sizing until pulled.
 
 ## §7 The four flags — resolved by the owner (2026-12-24), recorded
 
@@ -862,6 +867,11 @@ round-trip pin.
 - The corpus re-pinned + recounted in all four count-carrying surfaces in one
   commit.
 
+> **Amended (2026-12-27):** the arc's DoD above stands as executed; the
+> pulled riders — R13 scoped keyed deletes, R14 the run-door body-file option
+> (§14) — are outside this plan. They join the pulled-increment queue: the
+> indexer pulls them when its purge/ingest costs demand.
+
 ### 9.8 Sizing (pin-surface-led, the storage §7.9 3–6× lesson applied up front)
 
 | increment | LOC band | lanes | step budget | the pin surfaces that ARE the budget |
@@ -881,3 +891,56 @@ interp/dbproto/both-children/corpus" — the exact shape the storage I7 lesson
 named as the 5-lane reality. A lane that sees I2/I3/I4 as "one lane each" is
 re-reading the storage actuals wrong; they are the arc's mass and are sized
 accordingly.
+
+---
+
+## §14 The pulled riders (2026-12-27, the indexer's v1.2 adoption surfaced them)
+
+> Two riders filed against the landed surface (findings ledger lines 457 and
+> 245), pulled by the records-indexer's v1.2 adoption of the bulk/keyed
+> surface. They are NOT part of the built arc above — they join the
+> pulled-increment queue (§6's amendment): the indexer pulls them when its
+> purge/ingest costs demand. Both are compositions or refinements of what
+> this arc shipped; no new machinery.
+
+### R13 — Scoped keyed deletes (the composition gap, the indexer's purge route as witness)
+
+The finding (findings ledger line 457, dogfood adoption): the I1 bulk surface
+composes with keys only half-way — `db.delete_for_key`'s collection form is
+checker-admitted for list LITERALS only (a runtime-built `List<key>` is
+refused), and keyed verbs are table-UNBOUND (a bare key carries no table tag →
+`E_RUNTIME` ambiguity with N declared schemas; the row-tag resolution that
+makes `db.upsert_for(p, Records(...))` unambiguous does not exist for bare
+keys). General statement: tombstone consumers cannot ride the chunked
+all-or-nothing bulk form for keyed deletes (§2.3's per-call transaction), and
+cannot scope keyed deletes per table.
+
+**Fix shape: scoped keyed deletes — `Records.scoped(p).delete_for_key(List<key>)`
+— mirroring the scoped-handle verb family** (§4.4's scoped-keyed-verbs rule
+generalized from the single key to collections on a scoped handle).
+
+The difficulty assessment: ONE increment, ~300–500 LOC, 1–2 lanes (~120–180
+steps) — the pieces exist and compose: the scoped handle (I2), the bulk keyed
+machinery (consumer I1's collections riding the chunked transaction), the
+tagged encoding (the key predicate), the runtime-built list admission (the
+checker extends from literal-only to a typed `List<K>` whose element type
+matches the key field), the table binding (the handle names the table — the
+bare-key ambiguity disappears). No new machinery — the first composition gap
+of the record-surface arc, closed by composing what the arc shipped.
+
+Witness: the indexer's purge route, a bounded per-key scoped-delete loop
+(functionally correct at deletion frequency).
+
+### R14 — The run-door body-file option (the ingress refinement, findings ledger line 245)
+
+The finding (refined 2026-12-26): the run door's `--json-body` ALSO rides argv
+— the 128KB `MAX_ARG_STRLEN` ceiling applies per body call (a 5.7MB records
+stream floors at ~50 chunked calls; empirically 123KB OK / 254KB E2BIG; the
+120KiB interim chunking is correct).
+
+**First-class fix: `belay run --body-file <path>`** — the body from a file
+instead of argv, after which chunking disappears for file-sized payloads.
+
+Mechanical-ish; lower priority than R13 (the interim chunking works). The
+egress sibling (the bulk framing, §2/§5) landed; the ingress framing is this
+rider.
