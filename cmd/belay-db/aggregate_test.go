@@ -66,16 +66,46 @@ func TestScopedAggregatesOverTheWire(t *testing.T) {
 		t.Fatalf("max_for = %+v, want %d", max, wantMax)
 	}
 
-	// A non-Int field is a value-shaped field stop, not a transport failure and
-	// never a silent skip.
+	// A present String value under the arithmetic pair is a value-shaped
+	// field stop, not a transport failure and never a silent skip. The
+	// extreme pair ACCEPTS the same field now: the String extreme folds
+	// byte-lexicographically and rides the s-tagged wire value
+	// (consumer-feedback arc I3).
 	bad := p.send(t, dbproto.Request{ID: 7, Op: dbproto.OpSumFor, Table: demoTable, Scope: scope, Field: "name"})
 	if !bad.OK || bad.BadField == "" {
 		t.Fatalf("sum_for(.name) = %+v, want OK with BadField", bad)
 	}
+	// A distinguishable name set: Ada x4 plus one Zed.
+	p.seedRows(t, demoTable, "s1", 1, func(int) map[string]dbproto.Value {
+		return map[string]dbproto.Value{"name": dbproto.NewString("Zed"), "tag": dbproto.NewAtom(".alpha"), "value": dbproto.NewInt(50)}
+	})
+	smax := p.send(t, dbproto.Request{ID: 8, Op: dbproto.OpMaxFor, Table: demoTable, Scope: scope, Field: "name"})
+	if !smax.OK || smax.SValue == nil || *smax.SValue != "Zed" || smax.Value != nil || smax.BadField != "" {
+		t.Fatalf("max_for(.name) = %+v, want the s-tagged extreme Zed", smax)
+	}
+	smin := p.send(t, dbproto.Request{ID: 9, Op: dbproto.OpMinFor, Table: demoTable, Scope: scope, Field: "name"})
+	if !smin.OK || smin.SValue == nil || *smin.SValue != "Ada" || smin.Value != nil || smin.BadField != "" {
+		t.Fatalf("min_for(.name) = %+v, want the s-tagged extreme Ada", smin)
+	}
+
+	// The mixed-type refusal: a row whose PRESENT value is String joins the
+	// Int set — no Ordered order exists across the shapes.
+	mixedScope := &dbproto.Scope{Kind: "owner", Owner: "s1", Write: true}
+	mix := p.send(t, dbproto.Request{ID: 10, Op: dbproto.OpInsertFor, Table: demoTable, Scope: mixedScope,
+		Row: map[string]dbproto.Value{"name": dbproto.NewString("Mallory"), "tag": dbproto.NewAtom(".alpha"), "value": dbproto.NewString("eight")}})
+	if !mix.OK || mix.Row == nil {
+		t.Fatalf("seed insert_for (mixed) = %+v, want ok", mix)
+	}
+	for i, op := range []string{dbproto.OpMinFor, dbproto.OpMaxFor, dbproto.OpSumFor, dbproto.OpAvgFor} {
+		refused := p.send(t, dbproto.Request{ID: int64(11 + i), Op: op, Table: demoTable, Scope: scope, Field: "value"})
+		if !refused.OK || refused.BadField == "" {
+			t.Fatalf("%s(.value) over a mixed set = %+v, want OK with BadField", op, refused)
+		}
+	}
 
 	// A scope that sees no rows is Empty; the interpreter maps it to the verb's
 	// empty-set value (sum=0, avg/min/max=err(empty)).
-	none := p.send(t, dbproto.Request{ID: 8, Op: dbproto.OpSumFor, Table: demoTable, Scope: &dbproto.Scope{Kind: "owner", Owner: "nobody"}, Field: "value"})
+	none := p.send(t, dbproto.Request{ID: 15, Op: dbproto.OpSumFor, Table: demoTable, Scope: &dbproto.Scope{Kind: "owner", Owner: "nobody"}, Field: "value"})
 	if !none.OK || !none.Empty || none.Value != nil {
 		t.Fatalf("sum_for(empty scope) = %+v, want Empty with no value", none)
 	}

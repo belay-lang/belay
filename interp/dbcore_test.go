@@ -1079,8 +1079,8 @@ func TestDBChildSetWireIdentity(t *testing.T) {
 	if ok := store.DeleteFor(studentsTable, sv, now, 1); !ok {
 		t.Fatal("delete_for = denied, want ok")
 	}
-	if got, status := store.AggregateFor(studentsTable, sv, now, "sum", "value"); got != 42 || status != AggValue {
-		t.Fatalf("sum_for = (%d, %v), want (42, AggValue)", got, status)
+	if got, status := store.AggregateFor(studentsTable, sv, now, "sum", "value"); status != AggValue || got == nil || int64(got.(IntValue)) != 42 {
+		t.Fatalf("sum_for = (%v, %v), want (42, AggValue)", got, status)
 	}
 	if msg := store.TakeBackendError(); msg != "" {
 		t.Fatalf("the fixture parked a backend error: %s", msg)

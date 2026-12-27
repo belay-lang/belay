@@ -884,32 +884,41 @@ func (s *dbForeignStore) RowsSince(table string, sv ScopeValue, nowMillis, since
 	return out
 }
 
-// AggregateFor folds an Int field over a scope's rows in the data foreign
+// AggregateFor folds a value field over a scope's rows in the data foreign
 // (IT-3). The foreign applies the SAME scopeWhere predicate rows_for uses and
 // re-checks the belt (rowVisible) before folding, so an aggregate cannot widen
-// the scope. A transport failure returns AggEmpty and parks the backend error:
-// the gym's takeStoreError then raises E_FOREIGN, exactly as for the row verbs.
-// A bad field is a value-shaped AggBadField, which the verb layer turns into a
-// fail-closed E_RUNTIME (never a silently skipped row).
-func (s *dbForeignStore) AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (int64, AggStatus) {
+// the scope. Each verb states its own domain (consumer-feedback arc I3, design
+// §4): sum/avg fold Int (the wire's `value`), min/max fold the Ordered domain —
+// the String extreme rides the wire's `svalue`. A transport failure returns
+// AggEmpty and parks the backend error: the gym's takeStoreError then raises
+// E_FOREIGN, exactly as for the row verbs. A bad field is a value-shaped
+// AggBadField, which the verb layer turns into a fail-closed E_RUNTIME (never
+// a silently skipped row).
+func (s *dbForeignStore) AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (Value, AggStatus) {
 	if scopeExpiredAt(sv, nowMillis) {
-		return 0, AggEmpty
+		return nil, AggEmpty
 	}
 	scope, ok := s.scopeWire(table, sv, nowMillis)
 	if !ok {
-		return 0, AggEmpty
+		return nil, AggEmpty
 	}
 	resp, ok := s.call(dbproto.Request{Op: op + "_for", Table: table, Scope: scope, Field: field})
 	if !ok {
-		return 0, AggEmpty
+		return nil, AggEmpty
 	}
-	if resp.BadField != "" || resp.Empty || resp.Value == nil {
+	if resp.BadField != "" || resp.Empty {
 		if resp.BadField != "" {
-			return 0, AggBadField
+			return nil, AggBadField
 		}
-		return 0, AggEmpty
+		return nil, AggEmpty
 	}
-	return *resp.Value, AggValue
+	if resp.Value != nil {
+		return IntValue(*resp.Value), AggValue
+	}
+	if resp.SValue != nil {
+		return StringValue(*resp.SValue), AggValue
+	}
+	return nil, AggEmpty
 }
 
 func (s *dbForeignStore) RowFor(table string, sv ScopeValue, nowMillis int64, id int64) (*RowValue, bool) {

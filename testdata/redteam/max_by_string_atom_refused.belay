@@ -1,0 +1,23 @@
+module max_by_string_atom_refused exposing ()
+
+# Consumer-feedback arc I3 (design §4) — an Atom value field is outside every
+# aggregate verb's domain. `max_by` folds the Ordered domain (Int or String —
+# the group key is the String, the value field is the Atom `unit`), and the
+# E_AGG_TYPE want-text names the VERB'S own domain (`Int or String`), never
+# the family's: the extreme pair is an ORDER operation, and an Atom has no
+# pinned order.
+
+rows Entry {
+  name: String
+  value: Int
+  unit: Atom
+}
+
+role Student
+scope Student(id: Int) for Student
+
+fn main(p: Principal<Student>, db: DbRead) -> Map<String, String>
+{
+  let s = Entry.scoped(p)
+  s.max_by(.name, .unit)
+}

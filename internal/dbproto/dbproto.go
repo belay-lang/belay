@@ -278,11 +278,15 @@ type Response struct {
 	Denied bool   `json:"denied,omitempty"`
 	SQL    string `json:"sql,omitempty"`
 	// IT-3: a scoped aggregate's value. Empty marks a zero-row scope;
-	// BadField names the first row whose named field was not an Int. Both are
-	// value-shaped, so the response stays OK=true.
-	Value    *int64 `json:"value,omitempty"`
-	Empty    bool   `json:"empty,omitempty"`
-	BadField string `json:"bad_field,omitempty"`
+	// BadField names the first row whose present value was outside the verb's
+	// domain. Both are value-shaped, so the response stays OK=true. The Int
+	// fold rides `value`; the String extreme (min/max over a String field,
+	// consumer-feedback arc I3) rides `svalue` — exactly one of the two is
+	// present when neither Empty nor BadField is.
+	Value    *int64  `json:"value,omitempty"`
+	SValue   *string `json:"svalue,omitempty"`
+	Empty    bool    `json:"empty,omitempty"`
+	BadField string  `json:"bad_field,omitempty"`
 }
 
 // The op names. This is the closed set the interpreter sends and every data

@@ -6360,11 +6360,10 @@ capability carries the one-shot forms beside `count_for`:
 | `DbScope<S>` | `count()` | `Int` | `0` |
 | `DbScope<S>` | `sum(field)` | `Int` | `0` |
 | `DbScope<S>` | `avg(field)` | `Result<Int, LookupError>` | `err(empty)` |
-| `DbScope<S>` | `min(field)` | `Result<Int, LookupError>` | `err(empty)` |
-| `DbScope<S>` | `max(field)` | `Result<Int, LookupError>` | `err(empty)` |
+| `DbScope<S>` | `min(field)` / `max(field)` | `Result<Int \| String, LookupError>` | `err(empty)` |
 | `DbRead` (raw) | `sum_for(p, field)` | `Int` | `0` |
 | `DbRead` (raw) | `avg_for(p, field)` | `Result<Int, LookupError>` | `err(empty)` |
-| `DbRead` (raw) | `min_for(p, field)` / `max_for(p, field)` | `Result<Int, LookupError>` | `err(empty)` |
+| `DbRead` (raw) | `min_for(p, field)` / `max_for(p, field)` | `Result<Int \| String, LookupError>` | `err(empty)` |
 | `List<Int>` | `sum()` | `Int` | `0` |
 | `List<Int>` | `avg()` | `Result<Int, LookupError>` | `err(empty)` |
 | `List<T: Ordered>` | `min()` / `max()` | `Result<T, LookupError>` | `err(empty)` |
@@ -6417,9 +6416,11 @@ unscoped aggregate.
 
 **Field selection is an atom.** `s.sum(.amount)` names a column with an atom
 literal, consistent with the contract-arg discipline. Without a declared `rows`
-schema the field is dynamic at the seam: a missing or non-`Int` field is a
-fail-closed runtime `E_RUNTIME` that names the field and the first offending row,
-never a silently skipped row (skipping would turn a type error into a wrong
+schema the field is dynamic at the seam: a missing field — or a field outside
+the verb's own domain (`sum`/`avg` over anything but `Int`; `min`/`max` over a
+value the Ordered fold cannot compare, e.g. a mixed Int/String set) — is a
+fail-closed runtime `E_RUNTIME` that names the field and the first offending
+row, never a silently skipped row (skipping would turn a type error into a wrong
 number). The compile-time field check (`E_AGG_FIELD`) is the named later phase,
 enabled by an optional `rows` declaration; it is not part of IT-3.
 
@@ -6453,7 +6454,9 @@ limit — the C backend refuses identity-bound programs (`E_BUILD`) today, so a
 
 The aggregate family's grouped counterpart is fused, not a separate grouping
 pipeline: an aggregate verb and its group key are one call, and the result is a
-deterministic `Map<String, Int>`. There is no `group_by` combinator and no
+deterministic sorted-key `Map<String, V>` (`V` = the verb's value domain: `Int`
+for `count_by`/`sum_by`/`avg_by`, `Int | String` for the Ordered extremes).
+There is no `group_by` combinator and no
 lambda; the closed family grows by named verbs.
 
 | Receiver | Verb | Type | Empty set |
@@ -6461,10 +6464,25 @@ lambda; the closed family grows by named verbs.
 | `DbScope<S>` | `count_by(group)` | `Map<String, Int>` | `[:]` |
 | `DbScope<S>` | `sum_by(group, field)` | `Map<String, Int>` | `[:]` |
 | `DbScope<S>` | `avg_by(group, field)` | `Map<String, Int>` | `[:]` |
-| `DbScope<S>` | `min_by(group, field)` | `Map<String, Int>` | `[:]` |
-| `DbScope<S>` | `max_by(group, field)` | `Map<String, Int>` | `[:]` |
+| `DbScope<S>` | `min_by(group, field)` / `max_by(group, field)` | `Map<String, Int \| String>` | `[:]` |
 | `DbRead` (raw) | `count_by_for(p, group)` | `Map<String, Int>` | `[:]` |
-| `DbRead` (raw) | `sum_by_for(p, group, field)` / `avg_by_for` / `min_by_for` / `max_by_for` | `Map<String, Int>` | `[:]` |
+| `DbRead` (raw) | `sum_by_for(p, group, field)` / `avg_by_for` | `Map<String, Int>` | `[:]` |
+| `DbRead` (raw) | `min_by_for(p, group, field)` / `max_by_for` | `Map<String, Int \| String>` | `[:]` |
+
+**Each verb states its domain (consumer-feedback arc I3).** No verb's accepted
+value field is inherited from the family's least common denominator; each of the
+grouped aggregates names the domain it folds over: `count_by` counts rows (any
+value field), `min_by`/`max_by` fold the **Ordered** domain — `Int`, or `String`
+byte-lexicographically (ISO-8601 dates order chronologically as byte strings, so
+`max_by` over a date field IS "the latest date per topic": one call,
+`db.max_by_for(p, .topic, .date)`), and `sum_by`/`avg_by` stay **Int**-only —
+summing (or averaging) strings is meaningless. The split is principled, not
+accidental: *extreme* selection is a comparison (the Ordered domain the scalar
+`min`/`max` pair and `List.min`/`List.max` already pin); *arithmetic* is a
+numeric operation. When a declared field sits outside the verb's own domain,
+`E_AGG_TYPE` names the verb's domain — never the family's. A mixed Int/String
+value set is the same fail-closed runtime stop as every aggregate (`E_RUNTIME`
+naming the field and the row): the fold never silently reinterprets a value.
 
 **The scope does the proving here too.** A `*_by` verb reads exactly `rows()`'s
 set — same provider predicate, same role → scope derivation, same `live(p)`
@@ -6501,9 +6519,12 @@ With a declared schema, **every** aggregate field atom — the folded field and
 the `*_by` group key alike — is validated at check time: a field the schema does
 not declare is `E_AGG_FIELD` naming the verb and the field (with the declared
 fields as a did-you-mean list), and a declared field of the wrong type is
-`E_AGG_TYPE` (a value field must be `Int`; a group key must be `Atom` or
-`String`). Without a schema the field remains dynamic at the seam and a bad
-field is the existing fail-closed runtime `E_RUNTIME`. One schema is used per
+`E_AGG_TYPE` (a value field must be in the VERB'S OWN domain — the extreme pair
+`min`/`max`, every spelling, admits `Int` or `String`; the arithmetic pair
+`sum`/`avg` stays `Int`; a group key must be `Atom` or `String` — "each verb
+states its domain", consumer-feedback arc I3). Without a schema the field
+remains dynamic at the seam and a bad field is the existing fail-closed runtime
+`E_RUNTIME`. One schema is used per
 program (the lexicographically smallest name when several files declare one);
 the Q5 deferral is resolved.
 

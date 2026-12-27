@@ -166,14 +166,21 @@ type RowStore interface {
 	// in the list returns false.
 	BulkDeleteForKey(table string, sv ScopeValue, nowMillis int64, keys []*RowValue) bool
 
-	// AggregateFor folds an Int field over exactly the rows a scope may see.
+	// AggregateFor folds a value field over exactly the rows a scope may see.
 	// The row set is RowsFor's set: same provider predicate, same belt, no
 	// aggregate-specific widening path (IT-3). op is "sum", "avg", "min", or
-	// "max". value is meaningful only when status is AggValue. A store must
-	// report AggEmpty for a scope that sees no rows and AggBadField when an
-	// in-scope row lacks an Int field: it never silently skips a non-numeric
-	// row, because skipping would turn a type error into a wrong number.
-	AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (value int64, status AggStatus)
+	// "max", and each verb states its own domain (consumer-feedback arc I3,
+	// design §4): sum/avg fold Int only (summing strings is meaningless),
+	// min/max fold the Ordered domain — Int, or String byte-lexicographically.
+	// value is meaningful only when status is AggValue: an IntValue for the
+	// arithmetic pair and the Int extreme, a StringValue for the String
+	// extreme. A store must report AggEmpty for a scope that sees no rows (or
+	// an all-absent field) and AggBadField when an in-scope row's PRESENT
+	// value is outside the verb's domain: a present non-Int for sum/avg, a
+	// present non-Ordered value or a MIXED Int/String set for min/max. It
+	// never silently skips a non-conforming row, because skipping would turn a
+	// type error into a wrong number (or a wrong extreme).
+	AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (value Value, status AggStatus)
 }
 
 // AggStatus is the outcome of a scoped aggregate fold. The verb layer decides
@@ -183,12 +190,16 @@ type RowStore interface {
 type AggStatus int
 
 const (
-	// AggValue means at least one in-scope row folded and every row had an Int
-	// field; value is the aggregate.
+	// AggValue means at least one in-scope row folded and every row's PRESENT
+	// value was inside the verb's domain; value is the aggregate (an IntValue
+	// or, for a String min/max, a StringValue).
 	AggValue AggStatus = iota
-	// AggEmpty means the scope saw no rows (or was expired).
+	// AggEmpty means the scope saw no rows (or was expired), or the field was
+	// absent from every row (the skip-absent: an empty fold).
 	AggEmpty
-	// AggBadField means an in-scope row lacked an Int field `field`.
+	// AggBadField means an in-scope row's PRESENT field `field` is outside the
+	// verb's domain (non-Int for the arithmetic pair; non-Ordered or a mixed
+	// Int/String set for the extreme pair).
 	AggBadField
 )
 

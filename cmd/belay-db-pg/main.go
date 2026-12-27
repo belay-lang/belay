@@ -1141,14 +1141,19 @@ func fillCount(resp dbproto.Response, count *int64, sqlText string, err error) d
 // fillAggregate answers a scoped aggregate, byte-for-byte the sqlite twin's
 // shape. Empty and BadField are value-shaped facts (OK=true): the interpreter
 // maps them to LookupError.empty and a fail-closed runtime field stop. Only a
-// SQL/transport error is a protocol failure.
-func fillAggregate(resp dbproto.Response, value *int64, empty bool, badField, sqlText string, err error) dbproto.Response {
+// SQL/transport error is a protocol failure. The fold's value is the tagged
+// shape: the Int fold sets `value`, the String extreme (min/max over String,
+// consumer-feedback arc I3) sets `svalue` — exactly one.
+func fillAggregate(resp dbproto.Response, value *dbproto.Value, empty bool, badField, sqlText string, err error) dbproto.Response {
 	if err != nil {
 		resp.Error = err.Error()
 		return resp
 	}
 	resp.OK = true
-	resp.Value = value
+	if value != nil {
+		resp.Value = value.I
+		resp.SValue = value.S
+	}
 	resp.Empty = empty
 	resp.BadField = badField
 	resp.SQL = sqlText
@@ -1302,13 +1307,15 @@ func sinceSQL(n int) string {
 	return "created_at >= $" + strconv.Itoa(n)
 }
 
-// queryAggregate folds an Int field over a scope's rows (IT-3). It pushes the
+// queryAggregate folds a value field over a scope's rows (IT-3). It pushes the
 // SAME scopeWhere predicate rows_for uses, then re-applies the in-memory
 // rowVisible belt to every returned row before folding — an aggregate must not
 // see a row outside the scope. The FIELD is never interpolated into SQL: the
 // row's `fields` JSONB column is folded in Go, so a bad field is reported as
-// BadField and fails closed at the verb layer.
-func queryAggregate(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, table string, sc *dbproto.Scope, nowMS int64, op, field string) (*int64, bool, string, string, error) {
+// BadField and fails closed at the verb layer. Each verb states its own domain
+// (consumer-feedback arc I3, design §4): the Int fold returns the `i`-tagged
+// value, the String extreme the `s`-tagged one.
+func queryAggregate(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, table string, sc *dbproto.Scope, nowMS int64, op, field string) (*dbproto.Value, bool, string, string, error) {
 	where, args, live := scopeWhere(sc, nowMS)
 	if !live {
 		return nil, true, "", "", nil
@@ -1325,17 +1332,26 @@ func queryAggregate(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, table
 // testable without a server (3a's seam pattern): the rowVisible belt
 // re-applied per row, then the fold of the named field.
 //
+// Each verb states its own domain (consumer-feedback arc I3, design §4):
+// sum/avg fold Int only (summing strings is meaningless — a present String
+// refuses BadField), min/max fold the Ordered domain — Int by signed compare,
+// String by byte-lexicographic compare (ISO-8601 dates order chronologically
+// as strings), and a MIXED Int/String set refuses BadField (no Ordered order
+// exists across the shapes).
+//
 // The arithmetic matches interp.foldScopedRows byte for byte: sum wraps in
 // uint64 (like List.sum), avg is truncating int64 division toward zero (Go's
-// `/`, Q6), min/max are signed comparisons.
-func aggregateFold(sc *dbproto.Scope, op, field string, rows []dbproto.Row) (*int64, bool, string) {
+// `/`, Q6), min/max are strict comparisons (ties keep the first-seen value).
+func aggregateFold(sc *dbproto.Scope, op, field string, rows []dbproto.Row) (*dbproto.Value, bool, string) {
 	field = strings.TrimPrefix(field, ".")
 	if field == "" {
 		return nil, false, "field name is empty"
 	}
 	var count int64
 	var total uint64
-	var best int64
+	var bestInt int64
+	var bestStr string
+	strMode := false
 	for i := range rows {
 		row := &rows[i]
 		if !rowVisible(sc, row) {
@@ -1347,34 +1363,61 @@ func aggregateFold(sc *dbproto.Scope, op, field string, rows []dbproto.Row) (*in
 			// The aggregate skip-absent (record-surface arc I4, §3.6): a
 			// nullable field's omitted key is the field's ABSENCE, not a type
 			// error — the row is skipped, never folded as a missing value. A
-			// present non-Int still refuses BadField below.
+			// present out-of-domain value still refuses BadField below.
 			continue
 		}
-		if fv.I == nil {
-			return nil, false, "field ." + field + " is not Int on row " + rowIDText(row)
+		switch {
+		case fv.I != nil:
+			if strMode {
+				// The mixed-type refusal: String values came first, and no
+				// Ordered order exists across the shapes.
+				return nil, false, "field ." + field + " is not String on row " + rowIDText(row)
+			}
+			n := *fv.I
+			if count == 0 || (op == dbproto.OpMinFor && n < bestInt) || (op == dbproto.OpMaxFor && n > bestInt) {
+				bestInt = n
+			}
+			total += uint64(n)
+			count++
+		case fv.S != nil:
+			if op != dbproto.OpMinFor && op != dbproto.OpMaxFor {
+				// The arithmetic pair stays Int-only.
+				return nil, false, "field ." + field + " is not Int on row " + rowIDText(row)
+			}
+			if count == 0 {
+				strMode = true
+			} else if !strMode {
+				return nil, false, "field ." + field + " is not Int on row " + rowIDText(row)
+			}
+			s := *fv.S
+			if count == 0 || (op == dbproto.OpMinFor && s < bestStr) || (op == dbproto.OpMaxFor && s > bestStr) {
+				bestStr = s
+			}
+			count++
+		default:
+			return nil, false, "field ." + field + " is not Int or String on row " + rowIDText(row)
 		}
-		n := *fv.I
-		if count == 0 || (op == dbproto.OpMinFor && n < best) || (op == dbproto.OpMaxFor && n > best) {
-			best = n
-		}
-		total += uint64(n)
-		count++
 	}
 	if count == 0 {
 		return nil, true, ""
 	}
-	var value int64
 	switch op {
 	case dbproto.OpSumFor:
-		value = int64(total)
+		v := dbproto.NewInt(int64(total))
+		return &v, false, ""
 	case dbproto.OpAvgFor:
-		value = int64(total) / count
+		v := dbproto.NewInt(int64(total) / count)
+		return &v, false, ""
 	case dbproto.OpMinFor, dbproto.OpMaxFor:
-		value = best
+		if strMode {
+			v := dbproto.NewString(bestStr)
+			return &v, false, ""
+		}
+		v := dbproto.NewInt(bestInt)
+		return &v, false, ""
 	default:
 		return nil, false, "unknown aggregate " + op
 	}
-	return &value, false, ""
 }
 
 // rowIDText renders a row's id for a field-stop message, or "?" when absent.

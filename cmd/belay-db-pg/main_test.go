@@ -729,36 +729,61 @@ func rowSet(pairs ...[2]int64) []dbproto.Row {
 	return rows
 }
 
-// TestAggregateFold pins the IT-3 fold without a server: sum/avg/min/max over
-// canned rows, the belt re-applied per row, the empty scope, and the
-// fail-closed BadField.
+// TestAggregateFold pins the IT-3 fold without a server: sum/avg fold Int,
+// min/max fold the Ordered domain (Int, or String byte-lexicographically —
+// consumer-feedback arc I3), the belt re-applies per row, the empty scope is
+// Empty, and an out-of-domain PRESENT value (a String under the arithmetic
+// pair, a mixed Int/String set under the extreme pair) fails closed with the
+// first offending row id.
 func TestAggregateFold(t *testing.T) {
 	sc := &dbproto.Scope{Kind: "owner", Owner: "s1"}
 	rows := rowSet([2]int64{1, 10}, [2]int64{2, 25}, [2]int64{3, -5})
 
-	if v, empty, bad := aggregateFold(sc, dbproto.OpSumFor, ".value", rows); empty || bad != "" || v == nil || *v != 30 {
+	if v, empty, bad := aggregateFold(sc, dbproto.OpSumFor, ".value", rows); empty || bad != "" || v == nil || v.I == nil || *v.I != 30 {
 		t.Fatalf("sum = (%v, %v, %q), want 30", v, empty, bad)
 	}
 	// avg truncates toward zero (Go's `/`, Q6): 30/3 = 10.
-	if v, _, _ := aggregateFold(sc, dbproto.OpAvgFor, ".value", rows); v == nil || *v != 10 {
+	if v, _, _ := aggregateFold(sc, dbproto.OpAvgFor, ".value", rows); v == nil || v.I == nil || *v.I != 10 {
 		t.Fatalf("avg = %v, want 10", v)
 	}
-	if v, _, _ := aggregateFold(sc, dbproto.OpMinFor, ".value", rows); v == nil || *v != -5 {
+	if v, _, _ := aggregateFold(sc, dbproto.OpMinFor, ".value", rows); v == nil || v.I == nil || *v.I != -5 {
 		t.Fatalf("min = %v, want -5", v)
 	}
-	if v, _, _ := aggregateFold(sc, dbproto.OpMaxFor, ".value", rows); v == nil || *v != 25 {
+	if v, _, _ := aggregateFold(sc, dbproto.OpMaxFor, ".value", rows); v == nil || v.I == nil || *v.I != 25 {
 		t.Fatalf("max = %v, want 25", v)
 	}
 	// sum wraps in uint64 (like List.sum): two large values come back wrapped.
 	big := int64(1) << 62
 	wrapped := rowSet([2]int64{1, big}, [2]int64{2, big})
-	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, ".value", wrapped); v == nil || *v != int64(uint64(big)+uint64(big)) {
+	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, ".value", wrapped); v == nil || v.I == nil || *v.I != int64(uint64(big)+uint64(big)) {
 		t.Fatalf("sum(wrap) = %v, want the uint64 wrap", v)
 	}
 
 	// The leading-dot prefix is optional field syntax on the wire.
-	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, "value", rows); v == nil || *v != 30 {
+	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, "value", rows); v == nil || v.I == nil || *v.I != 30 {
 		t.Fatalf("sum(bare field) = %v, want 30", v)
+	}
+
+	// The String extreme (consumer-feedback arc I3): min/max over a String
+	// field fold byte-lexicographically and answer the s-tagged value — the
+	// arithmetic pair keeps refusing the same field.
+	strRows := rowSet([2]int64{1, 0}, [2]int64{2, 0}, [2]int64{3, 0})
+	strRows[0].Fields["name"] = dbproto.NewString("2024-12-31")
+	strRows[1].Fields["name"] = dbproto.NewString("2025-01-15")
+	strRows[2].Fields["name"] = dbproto.NewString("2024-03-01")
+	if v, empty, bad := aggregateFold(sc, dbproto.OpMaxFor, ".name", strRows); empty || bad != "" || v == nil || v.S == nil || *v.S != "2025-01-15" {
+		t.Fatalf("max over ISO dates = (%v, %v, %q), want the s-tagged latest", v, empty, bad)
+	}
+	if v, _, _ := aggregateFold(sc, dbproto.OpMinFor, ".name", strRows); v == nil || v.S == nil || *v.S != "2024-03-01" {
+		t.Fatalf("min over ISO dates = %v, want the s-tagged earliest", v)
+	}
+	if _, _, bad := aggregateFold(sc, dbproto.OpSumFor, ".name", strRows); !strings.Contains(bad, "row 1") {
+		t.Fatalf("sum over String = %q, want the row-1 stop", bad)
+	}
+	// Strict comparisons: ties keep the first-seen extreme.
+	tied := rowSet([2]int64{1, 30}, [2]int64{2, 30})
+	if v, _, _ := aggregateFold(sc, dbproto.OpMaxFor, ".value", tied); v == nil || v.I == nil || *v.I != 30 {
+		t.Fatalf("max over tied extremes = %v, want 30", v)
 	}
 
 	// A row the belt refuses is skipped, never folded — the belt, not the
@@ -766,7 +791,7 @@ func TestAggregateFold(t *testing.T) {
 	foreign := rowSet([2]int64{9, 1000})
 	foreign[0].Fields["owner"] = dbproto.NewAtom(".s2")
 	mixed := append(append([]dbproto.Row{}, rows...), foreign...)
-	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, ".value", mixed); v == nil || *v != 30 {
+	if v, _, _ := aggregateFold(sc, dbproto.OpSumFor, ".value", mixed); v == nil || v.I == nil || *v.I != 30 {
 		t.Fatalf("sum with a belt-refused row = %v, want 30 (the out-of-scope row skipped)", v)
 	}
 
@@ -786,6 +811,19 @@ func TestAggregateFold(t *testing.T) {
 	str[1].Fields["value"] = dbproto.NewString("eight")
 	if _, _, bad := aggregateFold(sc, dbproto.OpSumFor, ".value", str); !strings.Contains(bad, "row 2") {
 		t.Fatalf("sum(non-Int field) bad = %q, want the row-2 stop", bad)
+	}
+
+	// The mixed-type refusal: one set whose PRESENT values are Int and String
+	// has no Ordered order, in either discovery order.
+	intFirst := rowSet([2]int64{1, 30}, [2]int64{2, 0})
+	intFirst[1].Fields["value"] = dbproto.NewString("thirty")
+	if _, _, bad := aggregateFold(sc, dbproto.OpMaxFor, ".value", intFirst); !strings.Contains(bad, "row 2") {
+		t.Fatalf("max over an Int-first mixed set bad = %q, want the row-2 stop", bad)
+	}
+	strFirst := rowSet([2]int64{1, 0}, [2]int64{2, 30})
+	strFirst[0].Fields["value"] = dbproto.NewString("thirty")
+	if _, _, bad := aggregateFold(sc, dbproto.OpMaxFor, ".value", strFirst); !strings.Contains(bad, "row 2") {
+		t.Fatalf("max over a String-first mixed set bad = %q, want the row-2 stop", bad)
 	}
 
 	// An empty field name and an unknown op are refusals, not zero values.
@@ -857,10 +895,17 @@ func TestWireShapesMatchSqliteTwin(t *testing.T) {
 	}
 
 	// An aggregate: value with the sql; empty and bad_field ride OK=true.
-	thirty := int64(30)
+	// The Int fold rides `value`; the String extreme rides `svalue`
+	// (consumer-feedback arc I3) — the sqlite twin's byte-identical shape.
+	thirty := dbproto.NewInt(30)
 	got = marshal(t, fillAggregate(dbproto.Response{ID: 12}, &thirty, false, "", "SELECT id, owner, org, fields::text FROM students WHERE owner = $1 ORDER BY id", nil))
 	if got != `{"id":12,"ok":true,"sql":"SELECT id, owner, org, fields::text FROM students WHERE owner = $1 ORDER BY id","value":30}` {
 		t.Fatalf("sum_for shape = %s", got)
+	}
+	latest := dbproto.NewString("2025-01-15")
+	got = marshal(t, fillAggregate(dbproto.Response{ID: 15}, &latest, false, "", "SQL", nil))
+	if got != `{"id":15,"ok":true,"sql":"SQL","svalue":"2025-01-15"}` {
+		t.Fatalf("max_for(String) shape = %s", got)
 	}
 	got = marshal(t, fillAggregate(dbproto.Response{ID: 13}, nil, true, "", "", nil))
 	if got != `{"id":13,"ok":true,"empty":true}` {

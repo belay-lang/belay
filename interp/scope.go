@@ -23,6 +23,20 @@ func rowInt(row *RowValue, field string) (int64, bool) {
 	return int64(v), ok
 }
 
+// aggValueDomain is the runtime face of the value-domain split (consumer-
+// feedback arc I3, design §4 — "each verb states its domain"): the extreme
+// verbs (min/max, every spelling) fold the Ordered domain — Int, or String
+// byte-lexicographically — while the arithmetic pair (sum/avg) folds Int only.
+// It mirrors the checker's split of the same name; the error texts name the
+// verb's own domain, never the family's.
+func aggValueDomain(method string) string {
+	switch strings.TrimSuffix(strings.TrimSuffix(method, "_for"), "_by") {
+	case "min", "max":
+		return "Int or String"
+	}
+	return "Int"
+}
+
 // resultErrDb builds `Result.err(DbError.<case>)`.
 func resultErrDb(caseName string) Value {
 	return EnumValue{
@@ -274,16 +288,25 @@ func aggFieldArg(kind, method string, args []Value, idx, line, col int) (string,
 
 // aggValue maps a scoped fold to the verb's value. sum(empty) is 0; avg/min/max
 // on an empty scope are Result.err(LookupError.empty). A bad field stops the run
-// (E_RUNTIME): skipping a non-numeric row would turn a type error into a wrong
-// number (Q5's runtime face; the compile-time E_AGG_FIELD is the later phase).
-func aggValue(method string, value int64, status AggStatus, field string, line, col int) (Value, *belayerr.Err) {
+// (E_RUNTIME): skipping a non-conforming row would turn a type error into a
+// wrong number (Q5's runtime face; the compile-time E_AGG_FIELD is the later
+// phase). The domain text names the verb's own domain (consumer-feedback arc
+// I3): the extreme pair folds Int or String, the arithmetic pair stays Int.
+// The fold's value rides through: an IntValue for the Int fold, a StringValue
+// for the String extreme.
+func aggValue(method string, value Value, status AggStatus, field string, line, col int) (Value, *belayerr.Err) {
 	switch status {
 	case AggBadField:
+		domain := "an Int"
+		if aggValueDomain(method) != "Int" {
+			domain = "an Int or String"
+		}
 		return nil, belayerr.Runtime(line, col,
-			"`"+method+"` requires an Int field `."+field+"` on every in-scope row", []string{
-				"a present value is not Int on at least one row in the scope (an absent nullable field's omitted key is skipped)",
-				"aggregates never skip a non-numeric row: that would be a wrong number",
-				"declare a row schema for a compile-time field check (a later phase), or select an Int field",
+			"`"+method+"` requires "+domain+" field `."+field+"` on every in-scope row", []string{
+				"a present value is outside the verb's own domain on at least one row in the scope (an absent nullable field's omitted key is skipped)",
+				"the verb's value domain: " + aggValueDomain(method) + " (a mixed Int/String set refuses the same way)",
+				"aggregates never skip a non-conforming row: that would be a wrong number",
+				"declare a row schema for a compile-time field check (a later phase), or select a field in the domain",
 			}...)
 	case AggEmpty:
 		if method == "sum" || method == "sum_for" {
@@ -292,9 +315,9 @@ func aggValue(method string, value int64, status AggStatus, field string, line, 
 		return resultErr("empty"), nil
 	}
 	if method == "sum" || method == "sum_for" {
-		return IntValue(value), nil
+		return value, nil
 	}
-	return resultOK(IntValue(value)), nil
+	return resultOK(value), nil
 }
 
 // groupKeyString renders a row field value as a group key. v1 supports the
@@ -314,23 +337,37 @@ func groupKeyString(v Value) (string, bool) {
 // groupScopedRows groups rows by groupField and folds aggField per group. It
 // is the shared in-memory grouped fold: every backend's RowsFor result goes
 // through it, so the row set is exactly the scoped set. op is one of count,
-// sum, avg, min, max. The returned bad field is empty on success; an empty row
-// set returns an empty map and AggEmpty. A missing/unsupported group field or
-// a non-Int value field is AggBadField with the offending field name — the fold
-// never skips a PRESENT non-Int value, because skipping would turn a type
-// error into a wrong number. A row whose aggField is ABSENT (the
+// sum, avg, min, max, and each verb states its own domain (consumer-feedback
+// arc I3, design §4): count counts rows, sum/avg fold Int only, min/max fold
+// the Ordered domain — Int, or String byte-lexicographically (the shared
+// keyCompare order `List.min`/`List.max` use). The returned bad field is empty
+// on success; an empty row set returns an empty map and AggEmpty. A
+// missing/unsupported group field or a value outside the verb's domain is
+// AggBadField with the offending field name — the fold never skips a
+// non-conforming PRESENT value, because skipping would turn a type error into
+// a wrong number (or a wrong extreme). A MIXED Int/String value set is the
+// same refusal: the fold's mode is the first folded value's shape, and a later
+// value of the other shape stops the run. A row whose aggField is ABSENT (the
 // record-surface arc I4 §3.6 skip: a nullable field's omitted key is not a
 // value) is skipped entirely for the non-count ops — counts included, so a
 // group is only formed from rows that carry the field; a count op needs no
 // field at all, so it never skips. `avg` truncates toward zero per group
 // (Q6), after the group's total and count are known, so it never divides by
-// zero.
-func groupScopedRows(rows []*RowValue, op, groupField, aggField string) (map[string]int64, string, AggStatus) {
-	groups := make(map[string]int64)
+// zero. Ties keep the first-seen extreme (the comparison is strict), so the
+// result is byte-identical to List.min/List.max over the same values.
+func groupScopedRows(rows []*RowValue, op, groupField, aggField string) (map[string]Value, string, AggStatus) {
+	groups := make(map[string]Value)
 	if len(rows) == 0 {
 		return groups, "", AggEmpty
 	}
 	counts := make(map[string]int64)
+	// The value fold. The arithmetic pair and the Int-mode extreme fold into
+	// nums; the String-mode extreme folds into strs. The mode is the FIRST
+	// folded value's shape.
+	nums := make(map[string]int64)
+	strs := make(map[string]string)
+	strMode := false
+	intFolded := 0
 	for _, row := range rows {
 		if row == nil {
 			return nil, groupField, AggBadField
@@ -343,60 +380,98 @@ func groupScopedRows(rows []*RowValue, op, groupField, aggField string) (map[str
 		if !ok {
 			return nil, groupField, AggBadField
 		}
-		if op != "count" {
-			if _, present := row.Fields[aggField]; !present {
-				// The skip-absent (record-surface arc I4 §3.6): the key's
-				// omission is the field's absence, not a type error — the row
-				// contributes nothing, its group slot included.
-				continue
-			}
-		}
-		counts[key]++
 		if op == "count" {
-			groups[key] = counts[key]
+			counts[key]++
 			continue
 		}
-		n, ok := rowInt(row, aggField)
-		if !ok {
+		v, present := row.Fields[aggField]
+		if !present {
+			// The skip-absent (record-surface arc I4 §3.6): the key's
+			// omission is the field's absence, not a type error — the row
+			// contributes nothing, its group slot included.
+			continue
+		}
+		switch x := v.(type) {
+		case IntValue:
+			if strMode {
+				// The mixed-type refusal: the field's present values are
+				// Int and String in one set — no Ordered order exists.
+				return nil, aggField, AggBadField
+			}
+			n := int64(x)
+			counts[key]++
+			cur, seen := nums[key]
+			switch op {
+			case "sum", "avg":
+				nums[key] = int64(uint64(cur) + uint64(n))
+			case "min", "max":
+				if !seen || (op == "min" && n < cur) || (op == "max" && n > cur) {
+					nums[key] = n
+				}
+			}
+			intFolded++
+		case StringValue:
+			if op != "min" && op != "max" {
+				// The arithmetic pair stays Int-only: summing strings is
+				// meaningless.
+				return nil, aggField, AggBadField
+			}
+			if !strMode && intFolded > 0 {
+				// The mixed-type refusal, from the other side.
+				return nil, aggField, AggBadField
+			}
+			strMode = true
+			counts[key]++
+			s := string(x)
+			cur, seen := strs[key]
+			if !seen || (op == "min" && strings.Compare(s, cur) < 0) || (op == "max" && strings.Compare(s, cur) > 0) {
+				strs[key] = s
+			}
+		default:
 			return nil, aggField, AggBadField
 		}
-		cur, seen := groups[key]
-		if !seen {
-			groups[key] = n
-			continue
-		}
-		switch op {
-		case "sum", "avg":
-			groups[key] = int64(uint64(cur) + uint64(n))
-		case "min":
-			if n < cur {
-				groups[key] = n
-			}
-		case "max":
-			if n > cur {
-				groups[key] = n
-			}
-		}
 	}
-	if op == "avg" {
-		for key, total := range groups {
-			groups[key] = total / counts[key]
+	if op == "count" {
+		for key, n := range counts {
+			groups[key] = IntValue(n)
+		}
+		return groups, "", AggValue
+	}
+	if strMode {
+		for key, s := range strs {
+			groups[key] = StringValue(s)
+		}
+	} else {
+		if op == "avg" {
+			for key, total := range nums {
+				nums[key] = total / counts[key]
+			}
+		}
+		for key, n := range nums {
+			groups[key] = IntValue(n)
 		}
 	}
 	return groups, "", AggValue
 }
 
-// groupValue maps a grouped fold to a `Map<String, Int>`. Keys are sorted
-// lexicographically so the insertion-ordered map is deterministic across runs
-// and platforms. An empty set is an empty map (never a sentinel). A bad field
-// stops the run (E_RUNTIME) and names the verb and field; the runtime never
-// silently drops a row or a group.
-func groupValue(method string, groups map[string]int64, badField string, status AggStatus, line, col int) (Value, *belayerr.Err) {
+// groupValue maps a grouped fold to the verb's `Map<String, V>`. Keys are
+// sorted lexicographically so the insertion-ordered map is deterministic
+// across runs and platforms. Each verb's value type is its own domain face:
+// count/sum/avg carry Int, a String min/max carries the String extreme. An
+// empty set is an empty map (never a sentinel). A bad field stops the run
+// (E_RUNTIME) and names the verb, the field, and the verb's own domain; the
+// runtime never silently drops a row or a group.
+func groupValue(method string, groups map[string]Value, badField string, status AggStatus, line, col int) (Value, *belayerr.Err) {
 	if status == AggBadField {
+		domain := "an Int value field"
+		if aggValueDomain(method) != "Int" {
+			domain = "an Int or String value field (the Ordered domain)"
+		}
 		return nil, belayerr.Runtime(line, col,
-			"`"+method+"` needs a String/Atom group field and an Int value field; `."+badField+"` is missing or has the wrong type", []string{
+			"`"+method+"` needs a String/Atom group field and "+domain+"; `."+badField+"` is missing or has the wrong type", []string{
 				"the group field's value must be a String or an Atom: it becomes the map key",
-				"the folded value field must be Int on every in-scope row",
+				"the folded value field must be inside the verb's own domain on every in-scope row: " + aggValueDomain(method),
+				"a mixed Int/String value set refuses the same way: no Ordered order exists across the shapes",
 				"aggregates never skip a non-conforming row: that would be a wrong number",
 				"declare a `rows` schema for a compile-time field check, or select declared fields",
 			}...)
@@ -411,7 +486,7 @@ func groupValue(method string, groups map[string]int64, badField string, status 
 	sort.Strings(keys)
 	out := make(MapValue, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, MapEntryValue{Key: StringValue(key), Value: IntValue(groups[key])})
+		out = append(out, MapEntryValue{Key: StringValue(key), Value: groups[key]})
 	}
 	return out, nil
 }

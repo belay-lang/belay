@@ -1,0 +1,31 @@
+module max_by_string_latest exposing ()
+
+# Consumer-feedback arc I3 (design §4) — the brief verb: "the latest date per
+# topic" is ONE call. `max_by_for(p, .topic, .date)` folds the Ordered domain
+# over String: ISO-8601 dates order chronologically as byte strings, so the
+# String max IS the latest date. The result face is Map<String, String> (the
+# group key -> the String extreme). The sandbox tier seeds the demo permutation
+# into every materialized table, so s1's demo rows are cleared through the same
+# checked write path first — the fold must see exactly the app-seeded posts.
+
+rows Post {
+  slug: String key
+  topic: String
+  date: String
+}
+
+role Student
+scope Student(id: Int) for Student kind owner
+
+fn main(p: Principal<Student, Write>, db: DbRead) -> Map<String, String>
+{
+  let _ = db.delete_for(p, 1)
+  let _ = db.delete_for(p, 2)
+  let _ = db.delete_for(p, 3)
+  let _ = db.delete_for(p, 4)
+  let _ = db.upsert_for(p, Post(slug: "/a", topic: "dates", date: "2024-03-01"))
+  let _ = db.upsert_for(p, Post(slug: "/b", topic: "dates", date: "2025-01-15"))
+  let _ = db.upsert_for(p, Post(slug: "/c", topic: "dates", date: "2024-12-31"))
+  let _ = db.upsert_for(p, Post(slug: "/d", topic: "notes", date: "2023-06-09"))
+  db.max_by_for(p, .topic, .date)
+}

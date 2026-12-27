@@ -6,7 +6,7 @@ human-owned `.belay.expect` sidecar pinning its verdict — a single fixture is
 root `check.expect`/`run.expect`/`proof.expect` sidecar selects the door — so
 a verdict change is a hard failure, not a warning
 ([gates.md](../../docs/agent/blocks/gates.md)). The corpus is the verdict
-oracle: **182/182 pinned verdicts** as of 2026-12-24, and the count grows only
+oracle: **186/186 pinned verdicts** as of 2026-12-26, and the count grows only
 deliberately (the doc counts are pinned by `cmd/belay/corpus_count_pin_test.go`).
 
 ## The `{TMP}` placeholder
@@ -57,6 +57,7 @@ sidecar while the path the gate sees is absolute on every host.
 | `w2_*` | wave 2 panel (M25) | named-arg grammar, interface conformance, legacy capability types, dispatch partitioning, and the unary-negation proof honesty |
 | `w3_*` | wave 3 | call/spawn requirement obligations, duplicate sinks and hidden mains (`E_COLLISION`), world reservation, law range gaps, migrations, GET safety |
 | `w40_*` | M40 doors-close | a `DbScope` is request-scoped authority, never record storage or spawn-passable (`E_SCOPE`) |
+| `max_by_string_*`/`min_max_string_*`/`agg_string_*` | the consumer-feedback arc (I3) | `max_by`/`min_by` (every spelling) fold the Ordered domain — the brief verb `db.max_by_for(p, .topic, .date)` IS "the latest date per topic", one call over ISO-8601 dates (byte-lexicographic = chronological), with the scalar `min_for`/`max_for` pair pinned beside it; the arithmetic pair refuses Strings (`E_AGG_TYPE` naming `Int` — summing strings is meaningless) and an Atom value field is outside every verb's domain (`E_AGG_TYPE` naming `Int or String`) — each verb states its domain, never the family's |
 
 The positive-control project directories (`showcase/`, `report_stage/`,
 `apsis_spine/`, `attendance-hypothetical/`, `diet-tracker-hypothetical/`,

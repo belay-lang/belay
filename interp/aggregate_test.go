@@ -3,6 +3,7 @@ package interp
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	belayerr "github.com/belay-lang/belay/errors"
 )
@@ -156,23 +157,92 @@ func TestSQLiteAggregateParity(t *testing.T) {
 			for _, op := range []string{"sum", "avg", "min", "max"} {
 				got, gs := g.db.AggregateFor(studentsTable, sv, g.nowMillis(), op, "value")
 				want, ws := scratch.AggregateFor(studentsTable, sv, g.nowMillis(), op, "value")
-				if gs != ws || got != want {
-					t.Fatalf("%s(.value): sqlite (%d,%v) != scratch (%d,%v)", op, got, gs, want, ws)
+				if gs != ws || aggValueText(got) != aggValueText(want) {
+					t.Fatalf("%s(.value): sqlite (%s,%v) != scratch (%s,%v)", op, aggValueText(got), gs, aggValueText(want), ws)
 				}
+			}
+			// The String extreme rides the same parity (consumer-feedback arc
+			// I3): min/max over the String `name` field fold
+			// byte-lexicographically on both stores identically.
+			got, gs := g.db.AggregateFor(studentsTable, sv, g.nowMillis(), "max", "name")
+			want, ws := scratch.AggregateFor(studentsTable, sv, g.nowMillis(), "max", "name")
+			if gs != ws || aggValueText(got) != aggValueText(want) {
+				t.Fatalf("max(.name): sqlite (%s,%v) != scratch (%s,%v)", aggValueText(got), gs, aggValueText(want), ws)
 			}
 			// The bad-field probe needs a scope that sees rows: the app-seeded
 			// rows carry no org (students have none), so the teacher's set is
 			// legitimately empty (AggEmpty); admin sees all five rows, whose
-			// `name` is a String, so the fold refuses with AggBadField.
+			// `name` is a String — the arithmetic pair (sum) still refuses
+			// with AggBadField, while the extreme pair folds them.
 			admin := bindPrincipal(t, g, "admin@demo.belay")
 			if _, s := g.db.AggregateFor(studentsTable, g.scopeFromPrincipal(admin), g.nowMillis(), "sum", "name"); s != AggBadField {
 				t.Fatalf("sqlite sum(.name) status = %v, want AggBadField", s)
+			}
+			if _, s := g.db.AggregateFor(studentsTable, g.scopeFromPrincipal(admin), g.nowMillis(), "max", "name"); s != AggValue {
+				t.Fatalf("sqlite max(.name) status = %v, want AggValue (the Ordered domain)", s)
 			}
 			expired := PrincipalValue{Role: "Student", User: p.User, ExpiresAt: 1}
 			if _, s := g.db.AggregateFor(studentsTable, g.scopeFromPrincipal(expired), g.nowMillis(), "avg", "value"); s != AggEmpty {
 				t.Fatalf("sqlite avg(expired) status = %v, want AggEmpty", s)
 			}
 		})
+	}
+}
+
+// aggValueText renders an AggregateFor's value for the differential compares:
+// the Int fold renders as its integer, the String extreme as its text, an
+// empty fold as the empty string.
+func aggValueText(v Value) string {
+	if v == nil {
+		return ""
+	}
+	return Render(v)
+}
+
+// TestSQLiteStringExtremeAndMixedRefused pins the child-level Ordered-domain
+// face on the sqlite foreign's OWN fold (not just parity with the scratch):
+// min/max over the String `name` field answer the byte-lexicographic extreme,
+// and a row whose PRESENT `value` is String joins the Int set to refuse —
+// the mixed-type refusal reaches the real child the same way it reaches the
+// scratch fold.
+func TestSQLiteStringExtremeAndMixedRefused(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "app.sqlite")
+	g := sqliteGym(t, dbPath)
+	defer g.Close()
+	seedSQLiteForeign(t, g)
+
+	// One more row whose PRESENT value is a String: the mixed set.
+	mixed := bindPrincipal(t, g, "student@demo.belay")
+	mixed.Write = true
+	mixed.ExpiresAt = time.Now().Add(time.Minute).UnixMilli()
+	row := &RowValue{Fields: map[string]Value{
+		"name":  StringValue("Zed"),
+		"tag":   AtomValue(".alpha"),
+		"value": StringValue("eight"),
+	}}
+	if v, err := capOf(t, g, "DbCapability").Call(nil, "insert_for", []Value{mixed, row}, 1, 1); err != nil {
+		t.Fatalf("seed insert_for (mixed): %v", err)
+	} else if caseName, _ := resultOf(t, v); caseName != "ok" {
+		t.Fatalf("seed insert_for (mixed) = %v, want ok", v)
+	}
+
+	s1 := bindPrincipal(t, g, "student@demo.belay")
+	sv := g.scopeFromPrincipal(s1)
+	// s1's names: Ada x4 plus Zed — max is Zed, min is Ada.
+	if v, s := g.db.AggregateFor(studentsTable, sv, g.nowMillis(), "max", "name"); s != AggValue || v == nil || string(v.(StringValue)) != "Zed" {
+		t.Fatalf("sqlite max(.name) = (%v, %v), want Zed", v, s)
+	}
+	if v, s := g.db.AggregateFor(studentsTable, sv, g.nowMillis(), "min", "name"); s != AggValue || v == nil || string(v.(StringValue)) != "Ada" {
+		t.Fatalf("sqlite min(.name) = (%v, %v), want Ada", v, s)
+	}
+	// The mixed set refuses on the real child, every verb.
+	for _, op := range []string{"min", "max", "sum", "avg"} {
+		if _, s := g.db.AggregateFor(studentsTable, sv, g.nowMillis(), op, "value"); s != AggBadField {
+			t.Fatalf("sqlite %s(.value) over a mixed set = %v, want AggBadField", op, s)
+		}
+	}
+	if msg := g.db.(interface{ TakeBackendError() string }).TakeBackendError(); msg != "" {
+		t.Fatalf("the child parked a backend error: %s", msg)
 	}
 }
 
@@ -203,8 +273,11 @@ func TestScopedAggregateEmptySet(t *testing.T) {
 }
 
 // TestScopedAggregateBadFieldFailsClosed pins the runtime field stop: a
-// PRESENT non-Int field (here the String `name`) is E_RUNTIME, never a silently
-// skipped row and never a wrong number (Q5's runtime face). Absence is a
+// PRESENT value outside the verb's own domain is E_RUNTIME, never a silently
+// skipped row and never a wrong number (Q5's runtime face). The arithmetic
+// pair (sum/avg) stays Int-only — a present String value refuses. The extreme
+// pair ACCEPTS a String field now (consumer-feedback arc I3): that acceptance
+// is pinned separately (TestStringExtremesOrderedDomain). Absence is a
 // different answer (§3.6): a field absent from every row is not a type error —
 // the fold skips it and the empty fold keeps the empty-set semantics
 // (sum→0; avg/min/max→err(empty)).
@@ -213,7 +286,7 @@ func TestScopedAggregateBadFieldFailsClosed(t *testing.T) {
 	db := capOf(t, g, "DbCapability")
 	s1 := bindPrincipal(t, g, "student@demo.belay")
 
-	for _, op := range []string{"sum_for", "avg_for", "min_for", "max_for"} {
+	for _, op := range []string{"sum_for", "avg_for"} {
 		_, err := db.Call(nil, op, []Value{s1, AtomValue(".name")}, 1, 1)
 		if err == nil || err.Code != belayerr.ERuntime {
 			t.Fatalf("%s(.name) = %v, want E_RUNTIME", op, err)
@@ -395,8 +468,8 @@ func TestGroupedAvgTruncatesPerGroup(t *testing.T) {
 	if status != AggValue || bad != "" {
 		t.Fatalf("status = %v bad = %q, want AggValue", status, bad)
 	}
-	if groups[".a"] != 5 || groups[".b"] != -1 {
-		t.Fatalf("avg groups = %v, want .a=5 (11/2), .b=-1 (-3/2 truncated)", groups)
+	if int64(groups[".a"].(IntValue)) != 5 || int64(groups[".b"].(IntValue)) != -1 {
+		t.Fatalf("avg groups = %v, want .a=5 (11/2), .b=-1 (-3/2 truncated)", Render(MapValue{{Key: StringValue(".a"), Value: groups[".a"]}, {Key: StringValue(".b"), Value: groups[".b"]}}))
 	}
 }
 
@@ -454,8 +527,10 @@ func TestGroupedAggregateOneShotMatchesScope(t *testing.T) {
 }
 
 // TestGroupedAggregateBadFieldFailsClosed pins the runtime field stop for the
-// grouped family: a non-Int value field and a non-key group field are
-// E_RUNTIME, never a skipped row or a stringified Int.
+// grouped family: a value field outside the verb's own domain (the arithmetic
+// pair's present String) and a non-key group field are E_RUNTIME, never a
+// skipped row or a stringified Int. The extreme pair accepts a String value
+// field now — pinned separately (TestStringGroupedExtremeOrderedDomain).
 func TestGroupedAggregateBadFieldFailsClosed(t *testing.T) {
 	g := declaredSandboxGym()
 	db := capOf(t, g, "DbCapability")
@@ -469,5 +544,243 @@ func TestGroupedAggregateBadFieldFailsClosed(t *testing.T) {
 	}
 	if _, err := db.Call(nil, "sum_by_for", []Value{s1, AtomValue(".nonesuch"), AtomValue(".value")}, 1, 1); err == nil || err.Code != belayerr.ERuntime {
 		t.Fatalf("sum_by(.nonesuch, .value) = %v, want E_RUNTIME", err)
+	}
+}
+
+// TestStringExtremesOrderedDomain pins the consumer-feedback arc I3 acceptance:
+// min/max fold the Ordered domain — a present String value folds
+// byte-lexicographically (the same order List<String>.min/.max use), so
+// min_for/max_for over a String field return Result.ok(String), and the
+// receiver spelling agrees with the one-shot. The expected extremes are the
+// reference fold over RowsFor's set — the rows the scoped fold must see.
+func TestStringExtremesOrderedDomain(t *testing.T) {
+	g := declaredSandboxGym()
+	db := capOf(t, g, "DbCapability")
+	s1 := bindPrincipal(t, g, "student@demo.belay")
+	sv := g.scopeFromPrincipal(s1)
+	in := &Interp{gym: g}
+
+	var wantMin, wantMax string
+	for i, row := range g.db.RowsFor(studentsTable, sv, g.nowMillis()) {
+		s, ok := row.Fields["name"].(StringValue)
+		if !ok {
+			t.Fatalf("seed row lost its String name field")
+		}
+		if i == 0 {
+			wantMin, wantMax = string(s), string(s)
+			continue
+		}
+		if string(s) < wantMin {
+			wantMin = string(s)
+		}
+		if string(s) > wantMax {
+			wantMax = string(s)
+		}
+	}
+
+	for _, tc := range []struct{ op, want string }{
+		{"min_for", wantMin},
+		{"max_for", wantMax},
+	} {
+		v, err := db.Call(nil, tc.op, []Value{s1, AtomValue(".name")}, 1, 1)
+		if err != nil {
+			t.Fatalf("%s(.name): %v", tc.op, err)
+		}
+		caseName, payload := resultOf(t, v)
+		if caseName != "ok" {
+			t.Fatalf("%s(.name) = %v, want Result.ok", tc.op, v)
+		}
+		if string(payload.(StringValue)) != tc.want {
+			t.Fatalf("%s(.name) = %v, want %q (the reference fold over RowsFor's set)", tc.op, v, tc.want)
+		}
+	}
+	// The receiver spelling folds the same set the same way.
+	recv, err := in.dispatchScope(sv, "max", []Value{AtomValue(".name")}, 1, 1)
+	if err != nil {
+		t.Fatalf("scope max: %v", err)
+	}
+	oneShot, _ := db.Call(nil, "max_for", []Value{s1, AtomValue(".name")}, 1, 1)
+	if Render(recv) != Render(oneShot) {
+		t.Fatalf("scope max = %s, max_for = %s", Render(recv), Render(oneShot))
+	}
+}
+
+// TestStringGroupedExtremeOrderedDomain pins the grouped String extreme: the
+// extreme's value rides the map (Map<String, String>), per group, over the
+// scoped set only.
+func TestStringGroupedExtremeOrderedDomain(t *testing.T) {
+	g := declaredSandboxGym()
+	db := capOf(t, g, "DbCapability")
+	s1 := bindPrincipal(t, g, "student@demo.belay")
+	sv := g.scopeFromPrincipal(s1)
+
+	var wantMax string
+	for i, row := range g.db.RowsFor(studentsTable, sv, g.nowMillis()) {
+		s := string(row.Fields["name"].(StringValue))
+		if i == 0 || s > wantMax {
+			wantMax = s
+		}
+	}
+	v, err := db.Call(nil, "max_by_for", []Value{s1, AtomValue(".org"), AtomValue(".name")}, 1, 1)
+	if err != nil {
+		t.Fatalf("max_by_for: %v", err)
+	}
+	m, ok := v.(MapValue)
+	if !ok || len(m) != 1 {
+		t.Fatalf("max_by(.org, .name) = %s, want one group", Render(v))
+	}
+	if m[0].Key != StringValue(".sch1") {
+		t.Fatalf("group key = %s, want .sch1", Render(m[0].Key))
+	}
+	if string(m[0].Value.(StringValue)) != wantMax {
+		t.Fatalf("group extreme = %s, want %q", Render(m[0].Value), wantMax)
+	}
+}
+
+// TestAggTieKeepsFirstExtreme pins the strict-comparison tie rule: a duplicated
+// extreme never displaces the first-seen value, and a fold whose set is ALL
+// ties stays the value — byte-identical to List.min/List.max over the same
+// values. Duplicate extremes are also never a refusal: equality is in the
+// domain.
+func TestAggTieKeepsFirstExtreme(t *testing.T) {
+	intRows := []*RowValue{
+		{Fields: map[string]Value{"n": IntValue(30)}},
+		{Fields: map[string]Value{"n": IntValue(30)}},
+		{Fields: map[string]Value{"n": IntValue(10)}},
+		{Fields: map[string]Value{"n": IntValue(30)}},
+	}
+	for _, tc := range []struct {
+		op   string
+		want int64
+	}{
+		{"min", 10}, {"max", 30},
+	} {
+		v, status := foldScopedRows(intRows, tc.op, "n")
+		if status != AggValue {
+			t.Fatalf("%s over duplicated extremes: status = %v, want AggValue", tc.op, status)
+		}
+		if int64(v.(IntValue)) != tc.want {
+			t.Fatalf("%s over [30 30 10 30] = %v, want %d", tc.op, v, tc.want)
+		}
+	}
+	strRows := []*RowValue{
+		{Fields: map[string]Value{"s": StringValue("Ada")}},
+		{Fields: map[string]Value{"s": StringValue("Ada")}},
+		{Fields: map[string]Value{"s": StringValue("Bob")}},
+		{Fields: map[string]Value{"s": StringValue("Ada")}},
+	}
+	v, status := foldScopedRows(strRows, "min", "s")
+	if status != AggValue || string(v.(StringValue)) != "Ada" {
+		t.Fatalf("min over duplicated String extremes = %v (%v), want Ada", v, status)
+	}
+	v, status = foldScopedRows(strRows, "max", "s")
+	if status != AggValue || string(v.(StringValue)) != "Bob" {
+		t.Fatalf("max over duplicated String extremes = %v (%v), want Bob", v, status)
+	}
+}
+
+// TestAggMixedTypeSetRefused pins the mixed-type refusal: a value field whose
+// PRESENT values are Int and String in one set has no Ordered order — the fold
+// refuses (AggBadField → E_RUNTIME at the verb layer), in either discovery
+// order, scalar and grouped. Checked source can never build such a set (the
+// record is typed); the direct-capability caller reaches it, and it fails
+// closed.
+func TestAggMixedTypeSetRefused(t *testing.T) {
+	mixed := []*RowValue{
+		{Fields: map[string]Value{"n": IntValue(30)}},
+		{Fields: map[string]Value{"n": StringValue("30")}},
+	}
+	reversed := []*RowValue{
+		{Fields: map[string]Value{"n": StringValue("30")}},
+		{Fields: map[string]Value{"n": IntValue(30)}},
+	}
+	for name, rows := range map[string][]*RowValue{"int_first": mixed, "string_first": reversed} {
+		for _, op := range []string{"min", "max", "sum", "avg"} {
+			v, status := foldScopedRows(rows, op, "n")
+			_ = v
+			if status != AggBadField {
+				t.Fatalf("%s/%s over a mixed set: status = %v, want AggBadField", name, op, status)
+			}
+			// The grouped fold refuses the same way, with the group field
+			// present and the value field the offender.
+			grouped := make([]*RowValue, 0, len(rows))
+			for _, r := range rows {
+				f := map[string]Value{"g": AtomValue(".a")}
+				for k, v2 := range r.Fields {
+					f[k] = v2
+				}
+				grouped = append(grouped, &RowValue{Fields: f})
+			}
+			groups, bad, gstatus := groupScopedRows(grouped, op, "g", "n")
+			if gstatus != AggBadField || bad != "n" {
+				t.Fatalf("%s/%s grouped over a mixed set = %v (%v, bad %q), want AggBadField", name, op, groups, gstatus, bad)
+			}
+		}
+	}
+}
+
+// TestLatestDatePerTopicSourceProgram pins the brief-verb shape — one call
+// answering "the latest date per topic" — over a real source program through
+// the checked write path (upsert_for) into the scoped fold. ISO-8601 dates
+// order chronologically as byte strings, so max_by over the String date field
+// IS the latest date; the keys come back sorted. The sandbox tier seeds the
+// demo permutation into every materialized table (the foreign children seed
+// nothing), so s1's four demo rows are cleared through the same checked write
+// path first — the fold must see exactly the app-seeded posts.
+func TestLatestDatePerTopicSourceProgram(t *testing.T) {
+	src := `rows Post {
+  slug: String key
+  topic: String
+  date: String
+}
+
+role Student
+scope Student(id: Int) for Student kind owner
+
+fn main(p: Principal<Student, Write>, db: DbRead) -> Map<String, String>
+{
+  let _ = db.delete_for(p, 1)
+  let _ = db.delete_for(p, 2)
+  let _ = db.delete_for(p, 3)
+  let _ = db.delete_for(p, 4)
+  let _ = db.upsert_for(p, Post(slug: "/a", topic: "dates", date: "2024-03-01"))
+  let _ = db.upsert_for(p, Post(slug: "/b", topic: "dates", date: "2025-01-15"))
+  let _ = db.upsert_for(p, Post(slug: "/c", topic: "dates", date: "2024-12-31"))
+  let _ = db.upsert_for(p, Post(slug: "/d", topic: "notes", date: "2023-06-09"))
+  db.max_by_for(p, .topic, .date)
+}
+`
+	res := runSource(t, src, 1, Options{})
+	if res.err != nil {
+		t.Fatalf("run: %v", res.err)
+	}
+	if got := Render(res.val); got != `["dates": "2025-01-15", "notes": "2023-06-09"]` {
+		t.Fatalf("latest date per topic = %s, want the per-topic maxima", got)
+	}
+
+	// The scalar spelling: the latest date overall, one call.
+	scalar := `rows Post {
+  slug: String key
+  date: String
+}
+
+role Student
+scope Student(id: Int) for Student kind owner
+
+fn main(p: Principal<Student, Write>, db: DbRead) -> Result<String, LookupError>
+{
+  let _ = db.upsert_for(p, Post(slug: "/a", date: "2024-03-01"))
+  let _ = db.upsert_for(p, Post(slug: "/b", date: "2025-01-15"))
+  let _ = db.upsert_for(p, Post(slug: "/c", date: "2024-12-31"))
+  db.max_for(p, .date)
+}
+`
+	res = runSource(t, scalar, 1, Options{})
+	if res.err != nil {
+		t.Fatalf("scalar run: %v", res.err)
+	}
+	caseName, payload := resultOf(t, res.val)
+	if caseName != "ok" || string(payload.(StringValue)) != "2025-01-15" {
+		t.Fatalf("max over ISO dates = %v, want Result.ok(\"2025-01-15\")", res.val)
 	}
 }

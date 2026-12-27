@@ -8,8 +8,12 @@ import (
 )
 
 // TestAggregateSurfaceChecksClean is the positive control for IT-3: the scoped
-// receiver and the `_for` one-shots type as the family table says. sum is Int;
-// avg/min/max are Result<Int, LookupError>.
+// receiver and the `_for` one-shots type as the family table says, and each
+// verb states its own domain (consumer-feedback arc I3): sum/avg fold Int
+// (Int, Result<Int, LookupError>); min/max fold the Ordered domain, whose
+// dynamic faces stay opaque — Result<Unknown, LookupError> — because the raw
+// db head carries no schema, so the extreme's value type is the runtime
+// guard's to pin.
 func TestAggregateSurfaceChecksClean(t *testing.T) {
 	src := `role Student
 scope Student(id: Int) for Student
@@ -19,12 +23,12 @@ fn report(p: Principal<Student>, db: DbRead) -> Result<Int, LookupError>
   let s = db.scoped(p)
   let a: Int = s.sum(.value)
   let b: Result<Int, LookupError> = s.avg(.value)
-  let c: Result<Int, LookupError> = s.min(.value)
-  let d: Result<Int, LookupError> = s.max(.value)
+  let c = s.min(.value)
+  let d = s.max(.value)
   let e: Int = db.sum_for(p, .value)
   let f: Result<Int, LookupError> = db.avg_for(p, .value)
-  let g: Result<Int, LookupError> = db.min_for(p, .value)
-  let h: Result<Int, LookupError> = db.max_for(p, .value)
+  let g = db.min_for(p, .value)
+  let h = db.max_for(p, .value)
   let _ = a
   let _ = b
   let _ = c
@@ -33,7 +37,7 @@ fn report(p: Principal<Student>, db: DbRead) -> Result<Int, LookupError>
   let _ = f
   let _ = g
   let _ = h
-  s.max(.value)
+  b
 }
 `
 	if res := checkSource(t, src); len(res.Errors) != 0 {
@@ -437,4 +441,104 @@ fn report(p: Principal<Student>, db: DbRead) -> Map<String, Int>
 			t.Fatalf("raw count_by with Principal E_SCOPE = %d, want 1: %v", len(errs), res.Errors)
 		}
 	})
+}
+
+// TestAggValueDomainStatedPerVerb pins the consumer-feedback arc I3 ruling
+// (design §4 — "each verb states its domain"): with a declared rows schema
+// bound to the receiver, the extreme verbs (min/max, every spelling) accept a
+// declared String field — the Ordered domain, byte-lexicographic — and the
+// arithmetic pair (sum/avg) refuses it with E_AGG_TYPE whose want-text names
+// the VERB's own domain, never the family's. An Atom value field is outside
+// every verb's domain: the extreme pair's refusal names "Int or String".
+func TestAggValueDomainStatedPerVerb(t *testing.T) {
+	t.Run("string_extremes_accepted", func(t *testing.T) {
+		src := rowsSchema + `role Student
+scope Student(id: Int) for Student
+
+fn report(p: Principal<Student>, db: DbRead) -> Result<String, LookupError>
+{
+  let s = Entry.scoped(p)
+  let a: Result<String, LookupError> = s.min(.name)
+  let b: Result<String, LookupError> = s.max(.name)
+  let c: Result<Int, LookupError> = s.min(.value)
+  let d: Map<String, String> = s.min_by(.name, .name)
+  let e: Map<String, String> = s.max_by(.name, .name)
+  let _ = a
+  let _ = b
+  let _ = c
+  let _ = d
+  let _ = e
+  b
+}
+`
+		if res := checkSource(t, src); len(res.Errors) != 0 {
+			t.Fatalf("String extreme surface errors = %v, want none", res.Errors)
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		call string
+		want string
+	}{
+		{"sum_string", "s.sum(.name)", "`Int`"},
+		{"sum_by_string", "s.sum_by(.name, .name)", "`Int`"},
+		{"avg_by_string", "s.avg_by(.name, .name)", "`Int`"},
+		{"min_atom", "s.min(.unit)", "`Int or String`"},
+		{"max_atom", "s.max(.unit)", "`Int or String`"},
+		{"min_by_atom", "s.min_by(.name, .unit)", "`Int or String`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := rowsSchema + `role Student
+scope Student(id: Int) for Student
+
+fn report(p: Principal<Student>, db: DbRead) -> Int
+{
+  let s = Entry.scoped(p)
+  let _ = ` + tc.call + `
+  0
+}
+`
+			res := checkSource(t, src)
+			errs := errorsWithCode(res.Errors, belayerr.EAggType)
+			if len(errs) != 1 {
+				t.Fatalf("%s E_AGG_TYPE = %v, want 1: %v", tc.call, errorsWithCode(res.Errors, belayerr.EAggType), res.Errors)
+			}
+			if !strings.Contains(strings.Join(errs[0].Hints, "\n"), "requires "+tc.want+" for") {
+				t.Errorf("%s diagnostic should name the verb's own domain %s: %v", tc.call, tc.want, errs[0].Hints)
+			}
+		})
+	}
+}
+
+// TestAggOneShotsStayDynamic re-pins the I2 dynamic ruling against the new
+// faces: even with rows schemas declared, the `_for` one-shots ride the raw
+// db head, which binds no schema — so their field atoms stay dynamic (the
+// runtime field guard owns them), including the Ordered-domain extreme over a
+// String field. No E_AGG_* fires for them at check time.
+func TestAggOneShotsStayDynamic(t *testing.T) {
+	for _, call := range []string{
+		"db.min_for(p, .name)",
+		"db.max_for(p, .name)",
+		"db.min_by_for(p, .name, .name)",
+		"db.max_by_for(p, .name, .name)",
+	} {
+		t.Run(call, func(t *testing.T) {
+			src := rowsSchema + `role Student
+scope Student(id: Int) for Student
+
+fn report(p: Principal<Student>, db: DbRead) -> Int
+{
+  let _ = ` + call + `
+  0
+}
+`
+			res := checkSource(t, src)
+			if hasCode(res.Errors, belayerr.EAggField) || hasCode(res.Errors, belayerr.EAggType) {
+				t.Fatalf("one-shot %s must stay dynamic, got %v", call, res.Errors)
+			}
+			if len(res.Errors) != 0 {
+				t.Fatalf("unexpected errors: %v", res.Errors)
+			}
+		})
+	}
 }

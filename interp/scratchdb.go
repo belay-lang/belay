@@ -488,12 +488,14 @@ func (d *ScratchDB) RowsSince(table string, sv ScopeValue, nowMillis, sinceMilli
 	return out
 }
 
-// AggregateFor folds an Int field over the rows a scope may see (IT-3). It is
+// AggregateFor folds a value field over the rows a scope may see (IT-3). It is
 // RowsFor's set, folded in memory, exactly the shape the SQLite foreign uses
-// after its scoped query. The sum wraps like List.sum (uint64 accumulation),
-// `avg` truncates toward zero, and an empty scope is AggEmpty. A row without an
-// Int field is AggBadField: the fold never skips it.
-func (d *ScratchDB) AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (int64, AggStatus) {
+// after its scoped query. Each verb states its own domain (consumer-feedback
+// arc I3, design §4): the sum wraps like List.sum (uint64 accumulation), `avg`
+// truncates toward zero, and an empty scope is AggEmpty. A row whose PRESENT
+// value is outside the verb's domain is AggBadField: the fold never skips it.
+// min/max fold the Ordered domain — Int, or String byte-lexicographically.
+func (d *ScratchDB) AggregateFor(table string, sv ScopeValue, nowMillis int64, op, field string) (Value, AggStatus) {
 	return foldScopedRows(d.RowsFor(table, sv, nowMillis), op, field)
 }
 
@@ -502,13 +504,16 @@ func (d *ScratchDB) AggregateFor(table string, sv ScopeValue, nowMillis int64, o
 // aggregate skip: a nullable field's omitted key is NOT a value, so the fold
 // skips the row entirely (SUM skipping absent is honest — this is the one
 // place the three-valued trap would otherwise sneak back in), while a PRESENT
-// non-Int field still refuses AggBadField. The `avg` divisor is the folded
-// count — the number of rows whose field is present — never len(rows).
-// Iteration order is irrelevant to the result; the arithmetic is exact and
-// deterministic.
-func foldScopedRows(rows []*RowValue, op, field string) (int64, AggStatus) {
+// value outside the verb's domain still refuses AggBadField. The `avg` divisor
+// is the folded count — the number of rows whose field is present — never
+// len(rows). Iteration order is irrelevant to the result; the arithmetic is
+// exact and deterministic, and the extreme comparison is strict, so ties keep
+// the first-seen value (byte-identical to List.min/List.max).
+func foldScopedRows(rows []*RowValue, op, field string) (Value, AggStatus) {
+	if op == "min" || op == "max" {
+		return foldScopedExtreme(rows, op, field)
+	}
 	var total int64
-	var best int64
 	count := 0
 	for _, row := range rows {
 		v, present := row.Fields[field]
@@ -519,27 +524,79 @@ func foldScopedRows(rows []*RowValue, op, field string) (int64, AggStatus) {
 		}
 		iv, ok := v.(IntValue)
 		if !ok {
-			return 0, AggBadField
+			// The arithmetic pair stays Int-only: summing strings is
+			// meaningless (consumer-feedback arc I3, design §4).
+			return nil, AggBadField
 		}
 		n := int64(iv)
-		if count == 0 || (op == "min" && n < best) || (op == "max" && n > best) {
-			best = n
-		}
 		total = int64(uint64(total) + uint64(n))
 		count++
 	}
 	if count == 0 {
-		return 0, AggEmpty
+		return nil, AggEmpty
 	}
 	switch op {
 	case "sum":
-		return total, AggValue
+		return IntValue(total), AggValue
 	case "avg":
-		return total / int64(count), AggValue
-	case "min", "max":
-		return best, AggValue
+		return IntValue(total / int64(count)), AggValue
 	}
-	return 0, AggBadField
+	return nil, AggBadField
+}
+
+// foldScopedExtreme is min/max's fold over the Ordered domain (consumer-
+// feedback arc I3, design §4): the mode is the FIRST present value's shape —
+// Int folds by signed compare, String by byte-lexicographic compare (the same
+// order `List<String>.min`/`.max` and the scalar `min`/`max` pair use, so
+// ISO-8601 dates order chronologically as strings) — and a later present
+// value of the other shape is the mixed-type refusal (no Ordered order exists
+// across the shapes). Any other present value shape refuses the same way. The
+// comparison is strict, so ties keep the first-seen value.
+func foldScopedExtreme(rows []*RowValue, op, field string) (Value, AggStatus) {
+	count := 0
+	var bestInt int64
+	var bestStr string
+	strMode := false
+	for _, row := range rows {
+		v, present := row.Fields[field]
+		if !present {
+			// The skip-absent: an omitted nullable key is absence, not a
+			// type error — the row contributes nothing.
+			continue
+		}
+		switch x := v.(type) {
+		case IntValue:
+			if strMode {
+				return nil, AggBadField
+			}
+			n := int64(x)
+			if count == 0 || (op == "min" && n < bestInt) || (op == "max" && n > bestInt) {
+				bestInt = n
+			}
+			count++
+		case StringValue:
+			s := string(x)
+			if count == 0 {
+				strMode = true
+			} else if !strMode {
+				// The mixed-type refusal: Int values came first.
+				return nil, AggBadField
+			}
+			if count == 0 || (op == "min" && strings.Compare(s, bestStr) < 0) || (op == "max" && strings.Compare(s, bestStr) > 0) {
+				bestStr = s
+			}
+			count++
+		default:
+			return nil, AggBadField
+		}
+	}
+	if count == 0 {
+		return nil, AggEmpty
+	}
+	if strMode {
+		return StringValue(bestStr), AggValue
+	}
+	return IntValue(bestInt), AggValue
 }
 
 // RowFor returns one in-scope row, or false. Out-of-range, out-of-scope,

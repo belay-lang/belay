@@ -792,7 +792,10 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 	case "sum_for", "avg_for", "min_for", "max_for":
 		// IT-3: the one-shot aggregate beside count_for. It reads rows, so R3
 		// applies: the Principal is the first argument and the field is an
-		// atom selector.
+		// atom selector. sum/avg fold Int; min/max fold the Ordered domain
+		// (consumer-feedback arc I3) — and the one-shot's field is dynamic at
+		// check (no schema binding on the raw db head), so the extreme's value
+		// type is the honest opaque face the runtime guard owns.
 		c.expectArgs(x, method, 2)
 		if _, ok := c.checkPrincipalArg(fs, scope, x, 0, method); !ok {
 			return UnknownType(), true
@@ -801,12 +804,16 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 		if method == "sum_for" {
 			return IntType(), true
 		}
-		return ResultType(IntType(), LookupErrorType()), true
+		if method == "avg_for" {
+			return ResultType(IntType(), LookupErrorType()), true
+		}
+		return ResultType(UnknownType(), LookupErrorType()), true
 	case "count_by_for", "sum_by_for", "avg_by_for", "min_by_for", "max_by_for":
 		// IT-3 phase 2: the raw grouped one-shots beside count_for. R3 applies
 		// exactly as for the ungrouped one-shots: the Principal scopes the set.
-		// The result is Map<String, Int>; the group field is checked before the
-		// folded value field.
+		// The grouped result's value type is the verb's own domain face:
+		// sum/avg/count stay Int; min/max_by_for are dynamic here (no schema on
+		// the raw db head), so their value type is Unknown.
 		if method == "count_by_for" {
 			c.expectArgs(x, method, 2)
 		} else {
@@ -817,7 +824,11 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 		}
 		c.checkAggField(fs, scope, x, 1, method, aggGroupField, nil)
 		if method != "count_by_for" {
-			c.checkAggField(fs, scope, x, 2, method, aggValueField, nil)
+			vt, _ := c.checkAggField(fs, scope, x, 2, method, aggValueField, nil)
+			if method == "sum_by_for" || method == "avg_by_for" {
+				return MapType(StringType(), IntType()), true
+			}
+			return MapType(StringType(), vt), true
 		}
 		return MapType(StringType(), IntType()), true
 	case "sum", "avg", "min", "max":
@@ -846,7 +857,11 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 		if method == "sum" {
 			return IntType(), true
 		}
-		return ResultType(IntType(), LookupErrorType()), true
+		if method == "avg" {
+			return ResultType(IntType(), LookupErrorType()), true
+		}
+		// min/max fold the Ordered domain; the raw form's field is dynamic.
+		return ResultType(UnknownType(), LookupErrorType()), true
 	case "count_by", "sum_by", "avg_by", "min_by", "max_by":
 		// A raw grouped aggregate has no scope to prove its set, exactly like
 		// `db.sum(...)`. With a Principal the repair is the scoped receiver or
@@ -872,6 +887,10 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 				"a grouped aggregate reads rows, so it needs a Principal (R3)",
 				"add `p: Principal<Role>` and `let s = db.scoped(p)`; then `s."+method+"(...)`",
 				"or `db."+method+"_for(p, ...)` for a one-shot call"))
+		}
+		if method == "min_by" || method == "max_by" {
+			// The extreme's value type is dynamic on the raw form.
+			return MapType(StringType(), UnknownType()), true
 		}
 		return MapType(StringType(), IntType()), true
 	case "row_for":
@@ -1175,21 +1194,50 @@ const (
 	aggGroupField
 )
 
+// aggValueDomain names the value-field domain one aggregate verb folds over
+// (consumer-feedback arc I3, design §4 — "each verb states its domain"): no
+// verb's accepted value field is inherited from the family's least common
+// denominator. The extreme pair (min/max, every spelling) is an ORDER
+// operation and folds the runtime-pinned Ordered row shapes — Int, or String
+// byte-lexicographically (ISO-8601 dates order chronologically as strings). The
+// arithmetic pair (sum/avg) stays Int-only: summing strings is meaningless.
+// The want text is what E_AGG_TYPE names when a declared field is outside the
+// verb's own domain — the verb's domain, never the family's.
+func aggValueDomain(method string) string {
+	switch method {
+	case "min", "max", "min_for", "max_for", "min_by", "max_by", "min_by_for", "max_by_for":
+		return "Int or String"
+	}
+	return "Int"
+}
+
+// aggValueAdmits reports whether a declared field type is in the verb's own
+// value domain (aggValueDomain).
+func aggValueAdmits(method, declared string) bool {
+	if declared == "Int" {
+		return true
+	}
+	return aggValueDomain(method) == "Int or String" && declared == "String"
+}
+
 // checkAggField checks the atom field selector of an aggregate verb (IT-3).
 // `s.sum(.amount)` names a row column with an atom, consistent with the
 // contract-arg discipline. A String expression is refused now. When a `rows`
 // schema is bound to the receiver the atom is also validated at check time: an
-// undeclared field is E_AGG_FIELD and a wrongly typed field is E_AGG_TYPE.
-// Without a schema (a table-unbound `db.scoped(p)` receiver) the field stays
-// dynamic and a bad field is the runtime fail-closed E_RUNTIME (the original
-// IT-3 behavior).
-func (c *checker) checkAggField(fs *FunctionSummary, scope *Scope, x *syntax.CallBodyExpr, idx int, method string, kind aggFieldKind, schema *RowsSchema) {
+// undeclared field is E_AGG_FIELD and a wrongly typed field is E_AGG_TYPE (the
+// verb's own domain — consumer-feedback arc I3). Without a schema (a
+// table-unbound `db.scoped(p)` receiver) the field stays dynamic and a bad
+// field is the runtime fail-closed E_RUNTIME (the original IT-3 behavior).
+// The return is the resolved value-field type (a value field that resolves
+// into the verb's domain), Unknown otherwise — the extreme verbs spell their
+// result types from it.
+func (c *checker) checkAggField(fs *FunctionSummary, scope *Scope, x *syntax.CallBodyExpr, idx int, method string, kind aggFieldKind, schema *RowsSchema) (Type, bool) {
 	if idx >= len(x.Args) {
-		return
+		return UnknownType(), false
 	}
 	got := c.checkExpr(fs, scope, x.Args[idx], UnknownType(), "field selector of `"+method+"`")
 	if got.Unknown {
-		return
+		return UnknownType(), false
 	}
 	if got.String() != "Atom" {
 		line, col := exprPos(x.Args[idx])
@@ -1198,40 +1246,49 @@ func (c *checker) checkAggField(fs *FunctionSummary, scope *Scope, x *syntax.Cal
 			"`"+method+"` selects a field with an atom literal, e.g. `s."+method+"(.amount)`",
 			"the field names a row column; it is not a String expression")
 		c.add(e)
-		return
+		return UnknownType(), false
 	}
-	c.checkAggSchema(x, idx, method, kind, schema)
+	return c.checkAggSchema(x, idx, method, kind, schema)
 }
 
 // checkAggSchema validates a literal atom field selector against the rows
 // schema bound to the receiver (nil: no schema, the field stays dynamic). Only
 // a literal is checkable: a variable Atom is dynamic by construction and keeps
 // the runtime guard. The group field is held to the v1 key shapes
-// (Atom/String); a folded value field must be Int.
-func (c *checker) checkAggSchema(x *syntax.CallBodyExpr, idx int, method string, kind aggFieldKind, schema *RowsSchema) {
+// (Atom/String); a folded value field is held to the VERB'S OWN domain
+// (consumer-feedback arc I3, design §4): min/max fold the Ordered domain (Int
+// or String), sum/avg stay Int. The return is the declared value field's type
+// when the selector resolves into the verb's domain — the caller spells the
+// verb's result type from it (Map<String, String> for a String extreme,
+// Result<String, LookupError> for a scalar one) — and Unknown otherwise: a
+// dynamic field's value type is not statically known, and the honest face is
+// the opaque one the runtime guard owns.
+func (c *checker) checkAggSchema(x *syntax.CallBodyExpr, idx int, method string, kind aggFieldKind, schema *RowsSchema) (Type, bool) {
 	if schema == nil || idx >= len(x.Args) {
-		return
+		return UnknownType(), false
 	}
 	atom, ok := x.Args[idx].(*syntax.AtomExpr)
 	if !ok {
-		return
+		return UnknownType(), false
 	}
 	field := strings.TrimPrefix(atom.Name, ".")
 	line, col := exprPos(x.Args[idx])
 	declared, ok := schema.Fields[field]
 	if !ok {
 		c.add(belayerr.AggField(line, col, method, field, schema.Order))
-		return
+		return UnknownType(), false
 	}
 	if kind == aggGroupField {
 		if declared.String() != "Atom" && declared.String() != "String" {
 			c.add(belayerr.AggType(line, col, method, field, declared.String(), "Atom or String"))
 		}
-		return
+		return UnknownType(), false
 	}
-	if declared.String() != "Int" {
-		c.add(belayerr.AggType(line, col, method, field, declared.String(), "Int"))
+	if !aggValueAdmits(method, declared.String()) {
+		c.add(belayerr.AggType(line, col, method, field, declared.String(), aggValueDomain(method)))
+		return UnknownType(), false
 	}
+	return Type{Text: declared.String()}, true
 }
 
 // --- the has-guard citation (record-surface arc I4, §3.5) -----------------
@@ -1647,17 +1704,29 @@ func (c *checker) checkDbReceiverMethod(fs *FunctionSummary, scope *Scope, x *sy
 		// field is a runtime E_RUNTIME while the receiver is table-unbound;
 		// with a schema bound to the receiver (the DbTable handle) it becomes
 		// E_AGG_FIELD at check time (Q5 phase 2, storage-generalization I2).
+		// sum/avg fold Int; min/max fold the Ordered domain (consumer-feedback
+		// arc I3, design §4): a resolved String field's extreme is
+		// Result<String, LookupError>, a resolved Int field's stays
+		// Result<Int, LookupError>, and a dynamic field's value type is the
+		// honest opaque face.
 		c.expectArgs(x, method, 1)
-		c.checkAggField(fs, scope, x, 0, method, aggValueField, r.schema)
+		vt, _ := c.checkAggField(fs, scope, x, 0, method, aggValueField, r.schema)
 		if method == "sum" {
 			return IntType()
 		}
-		return ResultType(IntType(), LookupErrorType())
+		if method == "avg" {
+			return ResultType(IntType(), LookupErrorType())
+		}
+		return ResultType(vt, LookupErrorType())
 	case "count_by", "sum_by", "avg_by", "min_by", "max_by":
 		// IT-3 phase 2: the fused grouped family. The receiver is the scope, so
-		// the row set is exactly rows()'s set. The result is Map<String, Int>
-		// with keys sorted at run time; the group field is checked before the
-		// folded value field.
+		// the row set is exactly rows()'s set. Each verb states its own domain
+		// (consumer-feedback arc I3): sum/avg/count fold Int
+		// (Map<String, Int>), min/max fold the Ordered domain — a resolved
+		// String field's extreme map is Map<String, String>, a resolved Int
+		// field's stays Map<String, Int>, and a dynamic field's value type is
+		// the honest opaque face. The group field is checked before the folded
+		// value field.
 		if method == "count_by" {
 			c.expectArgs(x, method, 1)
 		} else {
@@ -1665,7 +1734,11 @@ func (c *checker) checkDbReceiverMethod(fs *FunctionSummary, scope *Scope, x *sy
 		}
 		c.checkAggField(fs, scope, x, 0, method, aggGroupField, r.schema)
 		if method != "count_by" {
-			c.checkAggField(fs, scope, x, 1, method, aggValueField, r.schema)
+			vt, _ := c.checkAggField(fs, scope, x, 1, method, aggValueField, r.schema)
+			if method == "sum_by" || method == "avg_by" {
+				return MapType(StringType(), IntType())
+			}
+			return MapType(StringType(), vt)
 		}
 		return MapType(StringType(), IntType())
 	case "row":

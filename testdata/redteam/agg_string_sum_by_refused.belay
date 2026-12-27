@@ -1,0 +1,22 @@
+module agg_string_sum_by_refused exposing ()
+
+# Consumer-feedback arc I3 (design §4) — the family rule "each verb states its
+# domain": the arithmetic pair stays Int-only. `sum_by` over a declared String
+# value field is a compile-time E_AGG_TYPE whose want-text names the VERB'S
+# own domain (`Int`), never the family's least common denominator — summing
+# strings is meaningless, and the extreme pair's String admission must not
+# leak into the arithmetic pair.
+
+rows Entry {
+  name: String
+  value: Int
+}
+
+role Student
+scope Student(id: Int) for Student
+
+fn main(p: Principal<Student>, db: DbRead) -> Map<String, Int>
+{
+  let s = Entry.scoped(p)
+  s.sum_by(.name, .name)
+}

@@ -9,10 +9,10 @@
 // comparison is JSON-normalized over exactly one field:
 //
 //   - EXPECTED IDENTICAL (everything the interpreter consumes): id, ok, error,
-//     row, rows, count, found, denied, value, empty, bad_field. This includes
-//     every refusal text (the `scope:`/`protocol:` vocabulary is duplicated
-//     per-child but must stay byte-identical — a drift is a divergence the
-//     matrix catches).
+//     row, rows, count, found, denied, value, svalue, empty, bad_field. This
+//     includes every refusal text (the `scope:`/`protocol:` vocabulary is
+//     duplicated per-child but must stay byte-identical — a drift is a
+//     divergence the matrix catches).
 //   - EXPECTED DIALECT-SPECIFIC (deleted before compare): `sql` — the
 //     child-side WHERE text differs by dialect on purpose (`?` vs `$n`
 //     placeholders, `fields` vs `fields::text`), is a diagnostic the
@@ -31,7 +31,9 @@
 // THE MATRIX (one subtest per op family, the same request sequence to both):
 // rows_for, row_for, rows_since, count_for, update_for (MERGE + identity
 // pinning), insert_for (store-stamped identity, MAX(id)+1), delete_for, the
-// aggregates (sum/avg/min/max_for with Empty and BadField), scope
+// aggregates (sum/avg/min/max_for with Empty and BadField), the string_agg
+// cell (the String extreme's svalue parity + the arithmetic pair's refusals +
+// the mixed-set refusal, consumer-feedback arc I3), scope
 // verification (the v2 MAC tier: valid claim, tampered, wrong-key, caller
 // `now`, foreign-clock expiry, the v1 downgrade refusal, the attested raw-op
 // absence), the admin path (raw row/rows/count with and without
@@ -826,6 +828,66 @@ func TestParityMatrix(t *testing.T) {
 			{ID: 9, Op: dbproto.OpSumFor, Scope: expiredScope(false), Field: ".value"},
 			{ID: 10, Op: dbproto.OpSumFor, Scope: unknownScope(), Field: ".value"},
 		})
+	})
+
+	// string_agg pins the String extreme's parity (consumer-feedback arc I3):
+	// min/max over a declared String field fold byte-lexicographically and
+	// ride the s-tagged wire value IDENTICALLY on both dialects — ISO-8601
+	// dates order chronologically as strings, so max over `date` is the
+	// latest post; the arithmetic pair (sum/avg) keeps refusing the same
+	// field with the same first-offender text; and a MIXED Int/String value
+	// set is the identical fail-closed BadField on both children — no Ordered
+	// order exists across the shapes. The seed rides the real write path so
+	// this is a LIVE-shape cell, not an empty-selector refusal pair.
+	t.Run("string_agg", func(t *testing.T) {
+		childDSN := paritySchema(t, dsn, "stringagg")
+		sq, pgc := startParityPair(t, sqliteBin, pgBin, childDSN, nil, localPairEnv()...)
+		defer sq.stop(t)
+		defer pgc.stop(t)
+		driveParity(t, sq, pgc, []dbproto.Request{
+			{ID: 1, Op: dbproto.OpDeclare, Schema: &dbproto.SchemaMeta{
+				Table: "posts",
+				Fields: []dbproto.FieldMeta{
+					{Name: "name", Type: "String"},
+					{Name: "date", Type: "String"},
+					{Name: "n", Type: "Int"},
+				},
+			}},
+			// The seed: three dated posts through the Student write path —
+			// the same MAX(id)+1 ids on both children (each starts EMPTY).
+			{ID: 2, Op: dbproto.OpInsertFor, Table: "posts", Scope: studentWriteScope("s1"),
+				Row: map[string]dbproto.Value{"name": dbproto.NewString("beta"), "date": dbproto.NewString("2025-01-15"), "n": dbproto.NewInt(1)}},
+			{ID: 3, Op: dbproto.OpInsertFor, Table: "posts", Scope: studentWriteScope("s1"),
+				Row: map[string]dbproto.Value{"name": dbproto.NewString("alpha"), "date": dbproto.NewString("2024-03-01"), "n": dbproto.NewInt(2)}},
+			{ID: 4, Op: dbproto.OpInsertFor, Table: "posts", Scope: studentWriteScope("s1"),
+				Row: map[string]dbproto.Value{"name": dbproto.NewString("gamma"), "date": dbproto.NewString("2024-12-31"), "n": dbproto.NewInt(3)}},
+			// The String extremes: latest/earliest date, byte-lexicographic
+			// names — the s-tagged value rides identically.
+			{ID: 5, Op: dbproto.OpMaxFor, Table: "posts", Scope: studentScope("s1"), Field: ".date"}, // 2025-01-15
+			{ID: 6, Op: dbproto.OpMinFor, Table: "posts", Scope: studentScope("s1"), Field: ".date"}, // 2024-03-01
+			{ID: 7, Op: dbproto.OpMaxFor, Table: "posts", Scope: studentScope("s1"), Field: ".name"}, // gamma
+			{ID: 8, Op: dbproto.OpMinFor, Table: "posts", Scope: studentScope("s1"), Field: ".name"}, // alpha
+			// The arithmetic pair keeps refusing the String fields, first
+			// offender named identically.
+			{ID: 9, Op: dbproto.OpSumFor, Table: "posts", Scope: studentScope("s1"), Field: ".name"},
+			{ID: 10, Op: dbproto.OpAvgFor, Table: "posts", Scope: studentScope("s1"), Field: ".date"},
+			// The mixed-type refusal: a String value joins the Int set —
+			// no Ordered order exists across the shapes, so both children
+			// fail closed with the same text.
+			{ID: 11, Op: dbproto.OpInsertFor, Table: "posts", Scope: studentWriteScope("s1"),
+				Row: map[string]dbproto.Value{"name": dbproto.NewString("delta"), "date": dbproto.NewString("2025-06-01"), "n": dbproto.NewString("nine")}},
+			{ID: 12, Op: dbproto.OpMaxFor, Table: "posts", Scope: studentScope("s1"), Field: ".n"},
+			{ID: 13, Op: dbproto.OpMinFor, Table: "posts", Scope: studentScope("s1"), Field: ".n"},
+			{ID: 14, Op: dbproto.OpSumFor, Table: "posts", Scope: studentScope("s1"), Field: ".n"},
+			// Admin sees the same set: the same String extreme.
+			{ID: 15, Op: dbproto.OpMaxFor, Table: "posts", Scope: adminScope(), Field: ".date"},
+		})
+		// The s-tagged shape is asserted on the sqlite child too (parity
+		// alone could pass with both children answering no value at all).
+		latest := sq.send(t, dbproto.Request{ID: 16, Op: dbproto.OpMaxFor, Table: "posts", Scope: studentScope("s1"), Field: ".date"})
+		if !latest.OK || latest.SValue == nil || *latest.SValue != "2025-01-15" || latest.Value != nil {
+			t.Fatalf("max over ISO dates = %+v, want the s-tagged latest", latest)
+		}
 	})
 
 	t.Run("scope_verification", func(t *testing.T) {
