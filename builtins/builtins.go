@@ -69,13 +69,29 @@ type Method struct {
 // receiver: Int intentionally sits between String and List.)
 var Methods = []Method{
 	{Recv: String, Name: "contains", Params: []string{String}, Return: Bool},
+	// contains_fold is the case-insensitive predicate (consumer-feedback I2):
+	// ASCII case-folding (the mapASCII fold lower/upper already use) on BOTH
+	// needle and haystack for one comparison, byte-exact after folding. The
+	// folded predicate, not a second general idiom: the search-filter need is
+	// case-insensitive containment, and the verb states its domain (ASCII
+	// fold). The checker admits Tainted<String> receivers/arguments for the
+	// whole predicate family (contains, contains_fold, starts_with,
+	// ends_with): comparison is not a sink, the Bool result carries no
+	// content. Taint is static-only at runtime, so the interpreter and the C
+	// tier need no tag handling; the C tier lowers contains_fold with the
+	// bel_str_* family (named C-parity cell, consumer-feedback §9).
+	{Recv: String, Name: "contains_fold", Params: []string{String}, Return: Bool},
 	{Recv: String, Name: "ends_with", Params: []string{String}, Return: Bool},
-	// html is the htmx escape verb (htmx-door chain, increment 3): the FIRST
-	// taint-consuming builtin. A Tainted<String> receiver returns a clean String
-	// — the escape IS the decontamination (the checker's special case admits the
-	// Tainted receiver; every other String method keeps the ordinary rule that a
-	// Tainted receiver is not a built-in receiver). A clean String receiver
-	// escapes idempotently: the five metacharacters are replaced in one pass, so
+	// html is the htmx escape verb (htmx-door chain, increment 3): the ONLY
+	// taint-consuming builtin whose result is CONTENT. The consumer-feedback
+	// arc split the seam: the predicate family (contains, contains_fold,
+	// starts_with, ends_with) also admits Tainted, but returns Bool — no
+	// content — so nothing escapes through it. A Tainted<String> receiver
+	// here returns a clean String — the escape IS the decontamination (the
+	// checker's special case admits the Tainted receiver; every other
+	// content-returning String method keeps the ordinary rule that a Tainted
+	// receiver is not a built-in receiver). A clean String receiver escapes
+	// idempotently: the five metacharacters are replaced in one pass, so
 	// already-escaped text escapes again visibly rather than silently.
 	{Recv: String, Name: "html", Return: String, Ensures: []string{
 		"escapes the five metacharacters `<`, `>`, `&`, `\"`, `'` to their entities",
@@ -412,7 +428,7 @@ func paramName(m Method, i int) string {
 	switch {
 	case m.Recv == String && (m.Name == "prefix" || m.Name == "suffix") && i == 0:
 		return "n"
-	case m.Recv == String && m.Name == "contains" && i == 0:
+	case m.Recv == String && (m.Name == "contains" || m.Name == "contains_fold") && i == 0:
 		return "sub"
 	case m.Recv == String && m.Name == "split" && i == 0:
 		return "sep"

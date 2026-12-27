@@ -1666,6 +1666,32 @@ func isStringType(t Type) bool {
 	return !t.Unknown && t.Text == builtins.String
 }
 
+// isPredicateMethod reports whether name is in the taint-predicate family
+// (consumer-feedback I2): the comparison predicates whose Bool result carries
+// no content — contains, contains_fold, starts_with, ends_with. The family is
+// the CLOSED set: the property ("comparisons on tainted data produce
+// untainted booleans", the ==/!= rule at the operators) covers exactly these,
+// not general String methods — a content transformation (lower, trim, split)
+// stays tainted.
+func isPredicateMethod(name string) bool {
+	switch name {
+	case "contains", "contains_fold", "starts_with", "ends_with":
+		return true
+	}
+	return false
+}
+
+// isTaintedString reports whether t is exactly `Tainted<String>`: the
+// predicate family's admitted receiver/argument shape. A Tainted value with
+// any other payload (or Tainted<Unknown>) keeps the ordinary flow rule.
+func isTaintedString(t Type) bool {
+	if !t.IsTainted() {
+		return false
+	}
+	inner, ok := t.TaintedInner()
+	return ok && inner.Text == builtins.String
+}
+
 // decimalScale extracts `Decimal<n>`'s type-level scale (NT-1).
 func decimalScale(t Type) (int, bool) {
 	if t.Unknown || typeHead(t.Text) != "Decimal" {
@@ -4222,13 +4248,30 @@ func (c *checker) checkBuiltinMethodOn(fs *FunctionSummary, scope *Scope, x *syn
 		fs.Calls = append(fs.Calls, Call{Function: fs.Name, Callee: callee, Line: x.Line, Col: x.Col})
 		return Type{Text: "Decimal<" + strconv.FormatInt(n, 10) + ">"}, true
 	}
+	if isPredicateMethod(method) && isTaintedString(recvType) {
+		// The taint predicates (consumer-feedback I2): contains/contains_fold/
+		// starts_with/ends_with admit a `Tainted<String>` receiver. Comparison
+		// is not a sink — the same property the ==/!= operators already carry
+		// ("a tainted value may be compared with its clean payload without
+		// decontaminating it"): the Bool result carries no content, so the
+		// predicate resolves against the payload and the taint is NOT
+		// propagated. Every other String method keeps the wrapper property
+		// below: a Tainted receiver is not a built-in receiver.
+		inner, ok := recvType.TaintedInner()
+		if ok && inner.Text == builtins.String {
+			recvType = inner
+		}
+	}
 	if !builtins.IsRecv(recvType.Text) {
-		// htmx-door chain (increment 3): `html` is the FIRST taint-consuming
-		// builtin. On a Tainted<String> receiver it returns a clean String — the
-		// escape IS the decontamination, so the result may flow into a render
-		// sink (Hx.fragment) without further proof. Every other String method
-		// keeps the ordinary rule below: a Tainted receiver is not a built-in
-		// receiver, so the taint cannot be silently dropped.
+		// htmx-door chain (increment 3): `html` is the taint-consuming CONTENT
+		// seam (consumer-feedback I2 split the seam: the predicate family also
+		// admits a Tainted<String> receiver, but its Bool result carries no
+		// content, so nothing leaks through it). On a Tainted<String> receiver
+		// html returns a clean String — the escape IS the decontamination, so
+		// the result may flow into a render sink (Hx.fragment) without further
+		// proof. Every other String method keeps the ordinary rule below: a
+		// Tainted receiver is not a built-in receiver, so the taint cannot be
+		// silently dropped.
 		if method == "html" {
 			if inner, ok := recvType.TaintedInner(); ok && inner.Text == builtins.String {
 				fs.Calls = append(fs.Calls, Call{Function: fs.Name, Callee: callee, Line: x.Line, Col: x.Col})
@@ -4365,6 +4408,16 @@ func (c *checker) checkBuiltinMethodOn(fs *FunctionSummary, scope *Scope, x *syn
 		want := Type{Text: m.Params[i]}
 		where := "argument " + strconv.Itoa(i+1) + " to `" + m.Signature() + "`"
 		got := c.checkExpr(fs, scope, arg, want, where)
+		// The predicate family's argument seam (consumer-feedback I2): a
+		// `Tainted<String>` argument is admitted where String was required —
+		// comparison is not a sink, and the Bool result carries no content,
+		// so no taint crosses the seam. Only `Tainted<String>` is admitted: a
+		// Tainted value with any other payload keeps the ordinary flow rule
+		// (and a Secret is never admitted — comparing a secret observes it
+		// outside a declared sink, SE-1).
+		if isPredicateMethod(method) && want.Text == builtins.String && isTaintedString(got) {
+			continue
+		}
 		c.expectType(scope, m.Name, arg, got, want, "signature: `"+m.Signature()+"`")
 	}
 	return Type{Text: m.Return}, true
@@ -4392,7 +4445,11 @@ func (c *checker) checkChainedMethod(fs *FunctionSummary, scope *Scope, x *synta
 	method := segs[len(segs)-1]
 	path := head + "." + strings.Join(segs[:len(segs)-1], ".")
 	recvType := c.fieldAccessType(scope, path, x.Line, x.Col)
-	if builtins.IsRecv(recvType.Text) {
+	if builtins.IsRecv(recvType.Text) || (isPredicateMethod(method) && isTaintedString(recvType)) {
+		// The second gate is the taint predicates (consumer-feedback I2): the
+		// chained spelling `r.field.contains(x)` on a `Tainted<String>` field
+		// resolves through the same family admission as the direct spelling —
+		// one method dictionary, one property.
 		if typ, handled := c.checkBuiltinMethodOn(fs, scope, x, callee, method, recvType); handled {
 			return typ, true
 		}

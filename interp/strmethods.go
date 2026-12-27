@@ -68,6 +68,17 @@ func (in *Interp) callBuiltin(recv Value, method string, args []Value, line, col
 		return StringValue(clampSuffix(string(recv.(StringValue)), int64(args[0].(IntValue)))), nil
 	case "String.contains":
 		return BoolValue(strings.Contains(string(recv.(StringValue)), string(args[0].(StringValue)))), nil
+	case "String.contains_fold":
+		// The folded predicate (consumer-feedback I2): ASCII case-fold on both
+		// sides for ONE comparison — mapASCII (lower), the same fold `lower`
+		// uses — then a byte-exact `strings.Contains`. No lowered receiver
+		// escapes the comparison; the predicate materializes nothing. Taint
+		// rides as a plain string at run time (taint is a static property,
+		// erased in the value model), so this case admits the tagged tainted
+		// values with no extra handling: the underlying bytes ARE the value.
+		return BoolValue(strings.Contains(
+			mapASCII(string(recv.(StringValue)), false),
+			mapASCII(string(args[0].(StringValue)), false))), nil
 	case "String.quote":
 		return StringValue(Quote(string(recv.(StringValue)))), nil
 	case "String.html":

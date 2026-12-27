@@ -266,6 +266,30 @@ pins ×2 children, the keyed parity cells), and the db-client block's
 unchanged: everything above still hangs off the dbproto client as the single
 root.
 
+## Amendment (2026-12-26): the consumer-feedback arc's C-tier boundary
+
+Written during the consumer-feedback arc (`design-consumer-feedback.md` §9, the
+owner's ruling: no C work lands in this arc). Every increment is
+interpreter-first; the audit's matrix grows a row per the arc's surfaces, named
+honestly rather than silently widened:
+
+- **`String.contains_fold`** — the folded predicate (I2) — **interpreter-only,
+  honest refusal in C**. The compiled tier's `bel_dispatch` String switch has
+  no `contains_fold` case, so a compiled program using it refuses loudly (the
+  "no method" shape), never silently diverges: the refusal IS the named skip
+  cell. C gap: **small** — one `bel_str_contains_fold` beside
+  `bel_str_contains` (an in-place ASCII fold or a per-call fold buffer, then
+  the existing byte search), no value-model change. The rest of the predicate
+  family already lowers: `bel_str_contains`/`bel_str_starts_with`/
+  `bel_str_ends_with` exist, and taint is static-only in both tiers, so the
+  I2 checker admission (a `Tainted<String>` receiver/argument accepted for the
+  four predicates) needs zero tag threading in C — the wire and the C value
+  model carry no taint tag today and must not grow one.
+- **The keyed bulk op** (I1's collection forms of `upsert_for`/`delete_for_key`)
+  and **the String `min`/`max`** (I3's Ordered domain) — named by the same
+  design §9; they join this matrix with their own increments' landings and
+  close when the C-parity arc reaches them, never as silent drift.
+
 ## Vault alignment
 
 This audit is the repo-committed twin of the vault's C-parity arc thread

@@ -521,12 +521,14 @@ Rules:
    | `String` | `prefix`     | `prefix(n: Int) -> String`             |
    | `String` | `suffix`     | `suffix(n: Int) -> String`             |
    | `String` | `contains`   | `contains(sub: String) -> Bool`        |
+   | `String` | `contains_fold` | `contains_fold(sub: String) -> Bool` |
    | `String` | `quote`      | `quote() -> String`                    |
    | `Int`    | `to_str`     | `to_str() -> String`                   |
 
    This is the M10 baseline. M15 extends it with the parametric `List`/`Map`
-   receivers (below) and M17b adds `String.split/trim/replace/starts_with/
-   ends_with/upper/lower` plus `List<String>.join` (see "M17b method surface").
+   receivers (below), M17b adds `String.split/trim/replace/starts_with/
+   ends_with/upper/lower` plus `List<String>.join` (see "M17b method surface"),
+   and consumer-feedback I2 adds `String.contains_fold` (the folded predicate).
    `builtins/builtins.go` is the source of truth for each method's *shape*
    (receiver, arity, parameter and return types); the three tables in this
    document mirror it. Element constraints the parametric table cannot express
@@ -534,10 +536,17 @@ Rules:
    the table carries shape and the checker carries the constraints.
 
    The receiver must be exactly the builtin type: a `Tainted<String>` is not a
-   `String`, so method resolution does not launder taint. The one exception is
-   the htmx escape verb `html` (see "M17b method surface"): `t.html()` on a
-   `Tainted<String>` returns a clean `String` — the escape IS the
-   decontamination, so the taint is consumed, never silently dropped. An
+   `String`, so method resolution does not launder taint. The exceptions are
+   DECLARED, never silent, and each consumes taint without laundering it: the
+   htmx escape verb `html` (see "M17b method surface") — `t.html()` on a
+   `Tainted<String>` returns a clean `String`, the escape IS the
+   decontamination — and the comparison predicate family `contains`,
+   `contains_fold`, `starts_with`, `ends_with` (consumer-feedback I2): a
+   `Tainted<String>` receiver AND/OR argument is admitted, and the `Bool`
+   result carries no content — comparison is not a sink, the same property the
+   `==`/`!=` operators already state, so the taint is not propagated. A content
+   transformation (`lower`, `trim`, `split`) is not a comparison: it stays
+   refused, and its result stays tainted. An
    `Unknown` receiver (a capability result) keeps the M2 rule and the call stays
    opaque. A method that is not in the table, a wrong arity, or a wrong argument
    type is `E_TYPE` naming the signature. Non-builtin receivers resolve as
@@ -1052,12 +1061,35 @@ Pinned edge rules:
    would instead insert at every byte boundary).
 5. **`upper`/`lower` are ASCII-only.** Non-ASCII bytes pass through unchanged.
    UTF-8 case mapping is locale-dependent and **deferred**.
-6. **`html` is the taint-consuming escape (htmx-door chain).** It entity-escapes
+6. **`contains_fold` is the case-insensitive predicate (consumer-feedback I2).**
+   ASCII case-folding (`mapASCII`, the same fold `upper`/`lower` use) applied to
+   BOTH needle and haystack for ONE comparison, byte-exact after folding; no
+   lowered receiver materializes beyond the comparison. Non-ASCII bytes pass the
+   fold unchanged — an `Ä` never matches an `ä`, and an ASCII-folded `ß` never
+   matches an `ss` — so `contains_fold` is byte-identical to the two-step
+   `lower`-then-`contains` form wherever that form is checkable. It is the
+   *folded predicate*, not a second general idiom: the verb states its domain
+   (ASCII case-fold), exactly as `upper`/`lower` state theirs.
+7. **The taint-predicate property (consumer-feedback I2).** The comparison
+   predicate family — `contains`, `contains_fold`, `starts_with`, `ends_with` —
+   admits a `Tainted<String>` receiver AND/OR argument: comparisons on tainted
+   data produce untainted Booleans. The `Bool` result carries no content, so no
+   taint crosses the seam; the property generalizes the `==`/`!=` rule
+   ("comparison is not a sink"). The family is a CLOSED set: a non-predicate
+   String method on a tainted receiver still refuses, and content
+   transformation stays tainted. A `sanitize` verb is **deferred, recorded not
+   designed**: a verb that strips taint and returns content is the injection
+   seam taint tracking exists to close; until a reviewed-consumption case
+   appears, `.html()` remains the only taint-to-content seam (as escaped
+   content).
+8. **`html` is the taint-consuming escape (htmx-door chain).** It entity-escapes
    the five metacharacters `<`, `>`, `&`, `"`, `'` in ONE pass (`&lt;` `&gt;`
    `&amp;` `&#34;` `&#39;`), so already-escaped text escapes again visibly
    (`&amp;` → `&amp;amp;`). On a `Tainted<String>` receiver it returns a clean
-   `String` — the escape IS the decontamination (the one exception to the
-   "Tainted is not a builtin receiver" rule). UTF-8 passes through byte-verbatim.
+   `String` — the escape IS the decontamination (one of the two declared
+   exceptions to the "Tainted is not a builtin receiver" rule; the comparison
+   predicate family is the other, and neither launders taint into content).
+   UTF-8 passes through byte-verbatim.
 
 **Migration.** `belay migrate` escapes a `$` in an ordinary single-line string
 to `\$` when that `$` cannot start interpolation (a bare `$`, not `$name` or
