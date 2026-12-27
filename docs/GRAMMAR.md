@@ -782,7 +782,7 @@ Rules:
    result is sorted.
 
    **The windowing family (consumer-feedback arc I4).** The consumer set lands
-   as four verbs, each stating its domain, beside `sort`:
+   as five verbs, each stating its domain, beside `sort`:
 
    - **`List<T>.sort_by(f) -> List<T>`** — the keyed sort. The projection `f`
      is a **declared fn spelled by name**: `xs.sort_by(byKey)` where
@@ -842,8 +842,11 @@ Rules:
    argument's value wins* — defaults-then-overrides layering, and the
    `a.update(b)` intuition.
 
-   Named futures: `sort_by` on record elements; `Set.intersect` and richer set
-   algebra beyond binary union; `Map.merge_with(combinator)`.
+   Named futures: `Set.intersect` and richer set
+   algebra beyond binary union; `Map.merge_with(combinator)`. (`sort_by` on
+   record elements has LANDED — the windowing family, consumer-feedback arc
+   I4 above: the projection is a declared fn spelled by name, first-class fn
+   references remain the deferred face.)
 6. **Comprehensions.** `[expr for x in xs where cond]` iterates `xs` (which
    must be `List<T>`), binds `x: T`, optionally filters with `cond`, and
    produces `List<U>` where `U` is `expr`'s type. The `where` filter is a Bool
@@ -4664,7 +4667,23 @@ REPLACE-ALL-FIELDS by the key — native-atomic in the child's single
 `ON CONFLICT` statement, never a check-then-act pair in the program, and
 REPLACE never merge (a field the source dropped is dropped; the identity
 columns and `created_at` stay the row's own); `row_for_key(p, key)` reads by
-the key; `delete_for_key(p, key)` deletes by the key. The key is a
+the key; `delete_for_key(p, key)` deletes by the key. **The bulk keyed forms
+(consumer-feedback I1):** both keyed verbs carry the collections form —
+`upsert_for(p, [r…]) -> Result<List<Row>, DbError>` and
+`delete_for_key(p, [k…]) -> Result<Unit, DbError>`. The whole list rides ONE
+chunked per-call transaction (the same `mintBatch`/1-MiB framing the bulk
+insert carries), all-or-nothing: each row's conflict resolves exactly as the
+single form's — the same native-atomic `ON CONFLICT` REPLACE-ALL-FIELDS,
+never a check-then-act pair — and any failing record rolls the whole call
+back with the refusal naming the batch-relative record (or key). The bulk
+delete removes every key or rolls the whole call back; its result stays
+`Unit` (there is no partial-delete success to report — a count would be a
+lie under all-or-nothing). This is the **rebuild idiom**: an idempotent
+rebuild is `upsert_for(p, rows)` + `delete_for_key(p, gone_keys)` — one call
+each, the per-record loop retired, and big records ride the bulk path (the
+`--param` 128KB argv bound is the one-shot route channel's honest limit; the
+bulk path is the answer for records above it, so `E2BIG` is subsumed, not
+widened). The key is a
 WITHIN-SCOPE selector: another owner's key answers exactly like a missing one
 (the scope is never an existence oracle), a denied upsert never creates a
 duplicate beside, and an `upsert_for` on a keyless table refuses at check —

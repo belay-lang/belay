@@ -333,7 +333,19 @@ Three spellings complete the data surface, each the ONE way for its job:
   Another owner's key answers exactly like a missing one, and `upsert_for` on
   a keyless table refuses at check. Row-id mutation (`update_for(id, …)`,
   `delete_for(id)`) and keyed mutation are different jobs — surrogate identity
-  vs natural identity — and the family carries both.
+  vs natural identity — and the family carries both. **The keyed verbs carry
+  the bulk collections forms** (`upsert_for(p, [r…]) -> Result<List<Row>,
+  DbError>`, `delete_for_key(p, [k…]) -> Result<Unit, DbError>`): one call,
+  all-or-nothing on the chunked per-call transaction — the upsert's every row
+  resolves its conflict exactly as the single form's native-atomic REPLACE,
+  and a failing record rolls the whole call back (the refusal names the
+  batch-relative record; the bulk delete removes every key or rolls the
+  whole call — no count, a count would lie under all-or-nothing). The
+  **rebuild idiom** follows: an idempotent rebuild is `upsert_for(p, rows)`
+  + `delete_for_key(p, gone_keys)` — one call each, never a per-record
+  loop; big records ride this path too (`--param`'s 128KB argv bound is the
+  one-shot route channel's honest limit, and the bulk path is the answer
+  above it).
 
 **Secret fields.** A `rows` schema may declare a field of exactly
 `Secret<String>` (any other Secret shape is `E_TYPE` at the declaration). The

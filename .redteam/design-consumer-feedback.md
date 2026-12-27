@@ -375,7 +375,7 @@ Estimate each increment by its *pin surface* (the fixtures + sidecars + generate
 | Code | Basis (the repair the message+hints name) |
 | --- | --- |
 | `E_AGG_FIELD` | names verb + field + the declared `rows` schema; the next action is direct (declare the field or fix the name) |
-| `E_AGG_TYPE` | names verb + field + got; the hint names select-or-change, and I3 made the message name the verb's own domain ("each verb states its domain") |
+| `E_AGG_TYPE` | names verb + field + got; the hint names select-or-change, and I3 made the first hint name the verb's own domain ("each verb states its domain") |
 | `E_BUILD` | call sites name the door's honest limit + the run/serve/omit repairs verbatim (build.go's secrets/runloop/`--events` arms) |
 | `E_CLAIM` | names the required claim (`{typ}.{field}` requires `{claim}`) — the repair is satisfying it |
 | `E_COLLISION` | names kind + name; the hints name the rename / `use pack <alias>` spellings |
@@ -505,5 +505,3 @@ The pattern (§7.2, the indexer's strongest result — ledger 440, the recall bu
 The pattern is a naming, not a code change — the indexer remains the reference implementation, and the next consumer reaches for the name instead of rediscovering the shape.
 
 ---
-
-
