@@ -222,7 +222,7 @@ func TestBulkChunkingFrameCap(t *testing.T) {
 		fields = append(fields, wideRow(i))
 	}
 
-	chunks, err := chunkBulkRows(table, batch, scope, fields)
+	chunks, err := chunkBulkRows(dbproto.OpInsertFor, table, batch, scope, fields)
 	if err != nil {
 		t.Fatalf("chunkBulkRows: %v", err)
 	}
@@ -264,14 +264,14 @@ func TestBulkChunkingFrameCap(t *testing.T) {
 		"path": dbproto.NewString("/huge"),
 		"blob": dbproto.NewString(strings.Repeat("x", dbproto.MaxFrameBytes+16)),
 	}
-	if _, err := chunkBulkRows(table, batch, scope, []map[string]dbproto.Value{fields[0], huge}); err == nil {
+	if _, err := chunkBulkRows(dbproto.OpInsertFor, table, batch, scope, []map[string]dbproto.Value{fields[0], huge}); err == nil {
 		t.Fatal("oversized record chunked ok, want a refusal")
 	} else if !strings.Contains(err.Error(), "record 1") {
 		t.Fatalf("oversized-record refusal = %v, want it to name record 1", err)
 	}
 
 	// The degenerate one-record call is one chunk.
-	one, err := chunkBulkRows(table, batch, scope, []map[string]dbproto.Value{wideRow(0)})
+	one, err := chunkBulkRows(dbproto.OpInsertFor, table, batch, scope, []map[string]dbproto.Value{wideRow(0)})
 	if err != nil || len(one) != 1 || len(one[0]) != 1 {
 		t.Fatalf("one-record chunking = (%v, %v), want one 1-row chunk", one, err)
 	}

@@ -177,7 +177,7 @@ authority a capability parameter grants; `net` deliberately has no verbs in v1.
 | `db.count_by_for` | `count_by_for(p: Principal<R>, group: Atom) -> Map<String, Int>` | - |
 | `db.count_for` | `count_for(p: Principal<R>) -> Int` | - |
 | `db.delete_for` | `delete_for(p: Principal<R, Write>, id: Int) -> Result<Unit, DbError>` | - |
-| `db.delete_for_key` | `delete_for_key(p: Principal<R, Write>, key) -> Result<Unit, DbError>` | - |
+| `db.delete_for_key` | `delete_for_key(p: Principal<R, Write>, key \| List<key>) -> Result<Unit, DbError>` | - |
 | `db.insert_for` | `insert_for(p: Principal<R, Write>, row: Row \| List<Row>) -> Result<Row \| List<Row>, DbError>` | - |
 | `db.max_by_for` | `max_by_for(p: Principal<R>, group: Atom, field: Atom) -> Map<String, Int>` | - |
 | `db.max_for` | `max_for(p: Principal<R>, field: Atom) -> Result<Int, LookupError>` | - |
@@ -192,7 +192,7 @@ authority a capability parameter grants; `net` deliberately has no verbs in v1.
 | `db.sum_by_for` | `sum_by_for(p: Principal<R>, group: Atom, field: Atom) -> Map<String, Int>` | - |
 | `db.sum_for` | `sum_for(p: Principal<R>, field: Atom) -> Int` | - |
 | `db.update_for` | `update_for(p: Principal<R, Write>, id: Int, row: Row) -> Result<Row, DbError>` | - |
-| `db.upsert_for` | `upsert_for(p: Principal<R, Write>, row: Row) -> Result<Row, DbError>` | - |
+| `db.upsert_for` | `upsert_for(p: Principal<R, Write>, row: Row \| List<Row>) -> Result<Row \| List<Row>, DbError>` | - |
 
 ### `fs`
 

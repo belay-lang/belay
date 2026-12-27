@@ -974,6 +974,30 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 				"the write bit is minted only by `identity.verify_csrf`"))
 		}
 		if len(x.Args) > 1 {
+			// The collections form (consumer-feedback arc I1, design-
+			// consumer-feedback §2 — R12): a list literal is admitted where
+			// the record was admitted — bulk is a FORM of the same keyed
+			// verb, not a family member. Each element is a row argument
+			// exactly as the single-row form's is, and the per-record
+			// keyless refusal rides per element: every record's schema is
+			// resolved and a keyless table refuses AT CHECK naming that
+			// record. The call returns the stamped rows as a list
+			// (`Result<List<Row>, DbError>`); the single-row form is
+			// unchanged.
+			if list, ok := x.Args[1].(*syntax.ListExpr); ok {
+				for _, el := range list.Elems {
+					if record, ok := el.(*syntax.CallBodyExpr); ok {
+						schema := c.rowRecordSchema(record)
+						if schema != nil && len(schema.KeyFields) == 0 {
+							c.add(belayerr.KeyedVerbNeedsKey(record.Line, record.Col, method, schema.Name))
+						}
+						c.checkRowRecord(fs, scope, record, method, schema)
+					} else {
+						c.checkExpr(fs, scope, el, UnknownType(), "row argument to `"+method+"`")
+					}
+				}
+				return ResultType(ListType(Type{Text: "Row"}), Type{Text: "DbError"}), true
+			}
 			if record, ok := x.Args[1].(*syntax.CallBodyExpr); ok {
 				schema := c.rowRecordSchema(record)
 				if schema != nil && len(schema.KeyFields) == 0 {
@@ -1011,6 +1035,27 @@ func (c *checker) checkDbScopedMethod(fs *FunctionSummary, scope *Scope, x *synt
 				c.add(belayerr.KeyedVerbNeedsKey(x.Line, x.Col, method, schema.Name))
 			} else if len(x.Args) > 1 {
 				want := schema.Fields[schema.KeyFields[0]]
+				// The keyed delete's collections form (consumer-feedback arc
+				// I1, design-consumer-feedback §2 — R12, ruling 2): a list
+				// literal is admitted where the key was admitted — bulk is a
+				// FORM of the same verb, not a family member. Each element
+				// is checked against the key field's declared type exactly
+				// as the single form's is (the mismatch is the standard flow
+				// boundary, E_TYPE naming both types). The result stays
+				// `Result<Unit, DbError>` all-or-nothing — no count surface
+				// (ruling 2). The keyed READ stays single: its list form is
+				// not a named need, so a list argument against the key
+				// field's type simply refuses.
+				if method == "delete_for_key" {
+					if list, ok := x.Args[1].(*syntax.ListExpr); ok {
+						for _, el := range list.Elems {
+							got := c.checkExpr(fs, scope, el, want, "key argument to `"+method+"`")
+							c.expectType(scope, method, el, got, want,
+								"the key argument is the declared key field's type (`"+schema.KeyFields[0]+": "+want.String()+"`)")
+						}
+						return ResultType(UnitType(), Type{Text: "DbError"}), true
+					}
+				}
 				got := c.checkExpr(fs, scope, x.Args[1], want, "key argument to `"+method+"`")
 				// The key argument is the declared key field's type, not a
 				// loose string: the mismatch is the standard flow boundary

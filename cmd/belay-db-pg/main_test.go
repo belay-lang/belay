@@ -1035,15 +1035,15 @@ func TestBulkNilPoolRefusals(t *testing.T) {
 	// Rows without a Batch id: the chunk belongs to no call.
 	noBatch := respond(dbproto.Request{ID: 2, Op: dbproto.OpInsertFor, Table: "entry", Scope: write,
 		Rows: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
-	if noBatch.OK || noBatch.Error != dbproto.ErrorBulkNoBatch() {
-		t.Fatalf("no-batch frame = %+v, want the byte-identical %q", noBatch, dbproto.ErrorBulkNoBatch())
+	if noBatch.OK || noBatch.Error != dbproto.ErrorBulkNoBatch(dbproto.OpInsertFor, "rows") {
+		t.Fatalf("no-batch frame = %+v, want the byte-identical %q", noBatch, dbproto.ErrorBulkNoBatch(dbproto.OpInsertFor, "rows"))
 	}
 
 	// A Batch without rows: the empty chunk is corruption.
 	noRows := respond(dbproto.Request{ID: 3, Op: dbproto.OpInsertFor, Table: "entry", Scope: write, Batch: "b1",
 		Rows: []map[string]dbproto.Value{}})
-	if noRows.OK || noRows.Error != dbproto.ErrorBulkNoRows() {
-		t.Fatalf("no-rows frame = %+v, want the byte-identical %q", noRows, dbproto.ErrorBulkNoRows())
+	if noRows.OK || noRows.Error != dbproto.ErrorBulkNoRows(dbproto.OpInsertFor, "rows") {
+		t.Fatalf("no-rows frame = %+v, want the byte-identical %q", noRows, dbproto.ErrorBulkNoRows(dbproto.OpInsertFor, "rows"))
 	}
 
 	// The write gate: an expired claim is answered denied BEFORE any SQL
@@ -1054,5 +1054,63 @@ func TestBulkNilPoolRefusals(t *testing.T) {
 		Rows: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
 	if !denied.OK || !denied.Denied {
 		t.Fatalf("expired bulk frame = %+v, want OK denied (the write gate, before any SQL)", denied)
+	}
+}
+
+// TestBulkKeyedNilPoolRefusals pins the keyed bulk form's pre-SQL gates
+// (consumer-feedback arc I1) in-process with no database at all — the pg
+// twin's face of the sqlite child's TestBulkKeyedDeleteFrames validations:
+// the keyed upsert's Rows/Batch validations (ErrorBulkNoBatch /
+// ErrorBulkNoRows under the keyed op's name), the keyed delete's
+// Keys/Batch validations (the keys wording), and the write gate's denial on
+// both keyed ops for an expired claim — every one fired BEFORE the pool is
+// touched, so the open-batch transaction table is never entered on a refusal.
+func TestBulkKeyedNilPoolRefusals(t *testing.T) {
+	dp := dataPlane{tables: newTableSet()}
+	dp.tables.declare("entry", nil, nil)
+	respond := func(req dbproto.Request) dbproto.Response {
+		// nil pool: anything that reached SQL would panic; the gates must
+		// fire before that for every frame this test sends.
+		return dispatch(context.Background(), nil, newBatchSet(), req, dp)
+	}
+	write := &dbproto.Scope{Kind: "owner", Owner: "s1", Write: true}
+
+	// The keyed upsert's frame validations.
+	upNoBatch := respond(dbproto.Request{ID: 1, Op: dbproto.OpUpsertFor, Table: "entry", Scope: write,
+		Rows: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
+	if upNoBatch.OK || upNoBatch.Error != dbproto.ErrorBulkNoBatch(dbproto.OpUpsertFor, "rows") {
+		t.Fatalf("keyed no-batch frame = %+v, want the byte-identical %q", upNoBatch, dbproto.ErrorBulkNoBatch(dbproto.OpUpsertFor, "rows"))
+	}
+	upNoRows := respond(dbproto.Request{ID: 2, Op: dbproto.OpUpsertFor, Table: "entry", Scope: write, Batch: "b1",
+		Rows: []map[string]dbproto.Value{}})
+	if upNoRows.OK || upNoRows.Error != dbproto.ErrorBulkNoRows(dbproto.OpUpsertFor, "rows") {
+		t.Fatalf("keyed no-rows frame = %+v, want the byte-identical %q", upNoRows, dbproto.ErrorBulkNoRows(dbproto.OpUpsertFor, "rows"))
+	}
+
+	// The keyed delete's frame validations: the keys wording.
+	delNoBatch := respond(dbproto.Request{ID: 3, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: write,
+		Keys: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
+	if delNoBatch.OK || delNoBatch.Error != dbproto.ErrorBulkNoBatch(dbproto.OpDeleteForKey, "keys") {
+		t.Fatalf("keyed-delete no-batch frame = %+v, want the byte-identical %q", delNoBatch, dbproto.ErrorBulkNoBatch(dbproto.OpDeleteForKey, "keys"))
+	}
+	delNoKeys := respond(dbproto.Request{ID: 4, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: write, Batch: "b1",
+		Keys: []map[string]dbproto.Value{}})
+	if delNoKeys.OK || delNoKeys.Error != dbproto.ErrorBulkNoRows(dbproto.OpDeleteForKey, "keys") {
+		t.Fatalf("keyed-delete no-keys frame = %+v, want the byte-identical %q", delNoKeys, dbproto.ErrorBulkNoRows(dbproto.OpDeleteForKey, "keys"))
+	}
+
+	// The write gate on both keyed ops: an expired claim is answered denied
+	// BEFORE any SQL (the denial's abort is a no-op on a batch that never
+	// began).
+	expired := &dbproto.Scope{Kind: "owner", Owner: "s1", Write: true, ExpiresAt: 10, Now: 11}
+	upDenied := respond(dbproto.Request{ID: 5, Op: dbproto.OpUpsertFor, Table: "entry", Scope: expired, Batch: "never",
+		Rows: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
+	if !upDenied.OK || !upDenied.Denied {
+		t.Fatalf("expired keyed upsert frame = %+v, want OK denied (the write gate, before any SQL)", upDenied)
+	}
+	delDenied := respond(dbproto.Request{ID: 6, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: expired, Batch: "never",
+		Keys: []map[string]dbproto.Value{{"path": dbproto.NewString("/a")}}})
+	if !delDenied.OK || !delDenied.Denied {
+		t.Fatalf("expired keyed delete frame = %+v, want OK denied (the write gate, before any SQL)", delDenied)
 	}
 }

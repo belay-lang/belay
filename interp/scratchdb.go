@@ -732,9 +732,26 @@ func (d *ScratchDB) UpsertFor(table string, sv ScopeValue, nowMillis int64, row 
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	stored, _, ok := d.upsertLocked(table, sv, row)
+	return stored, ok
+}
+
+// upsertLocked is the lock-free half of UpsertFor, refactored so the bulk
+// form (BulkUpsertFor) can roll a half-applied call back: on success it hands
+// back the stamped row COPY plus an undo closure restoring exactly the state
+// the upsert changed — a replaced row's old override (or its absence, the
+// seeded base), or a fresh insert's id bookkeeping (override, created_at,
+// count). The caller holds d.mu and has already established the write guard;
+// the undo closures are only ever called under the SAME lock, so they need
+// no lock of their own.
+func (d *ScratchDB) upsertLocked(table string, sv ScopeValue, row *RowValue) (stored *RowValue, undo func(), ok bool) {
+	t := d.tables[table]
+	if t == nil {
+		return nil, nil, false
+	}
 	keys := d.keys[table]
 	if len(keys) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	key := &RowValue{Fields: make(map[string]Value, len(keys))}
 	for _, name := range keys {
@@ -743,7 +760,7 @@ func (d *ScratchDB) UpsertFor(table string, sv ScopeValue, nowMillis int64, row 
 			// The record does not carry its own key: the checker demands it
 			// (a key field is required), so this is a malformed write —
 			// denied, never a keyless insert.
-			return nil, false
+			return nil, nil, false
 		}
 		key.Fields[name] = v
 	}
@@ -759,31 +776,100 @@ func (d *ScratchDB) UpsertFor(table string, sv ScopeValue, nowMillis int64, row 
 			continue
 		}
 		if !scopeVisible(sv, candidate) {
-			return nil, false
+			return nil, nil, false
 		}
 		// REPLACE-ALL: the request row's fields become the record's own
 		// fields; the identity columns and created_at are the row's own.
-		stored := &RowValue{Fields: make(map[string]Value, len(row.Fields))}
+		replaced := &RowValue{Fields: make(map[string]Value, len(row.Fields))}
 		for k, v := range row.Fields {
 			switch k {
 			case "id", "owner", "org":
 				continue
 			}
-			stored.Fields[k] = cloneValue(v)
+			replaced.Fields[k] = cloneValue(v)
 		}
 		for _, identity := range []string{"id", "owner", "org"} {
-			stored.Fields[identity] = cloneValue(candidate.Fields[identity])
+			replaced.Fields[identity] = cloneValue(candidate.Fields[identity])
 		}
-		d.tables[table].overrides[id] = stored
-		return d.wrapSecrets(table, cloneRow(stored)), true
+		old, had := t.overrides[id]
+		t.overrides[id] = replaced
+		undo := func() {
+			if had {
+				t.overrides[id] = old
+			} else {
+				delete(t.overrides, id)
+			}
+		}
+		return d.wrapSecrets(table, cloneRow(replaced)), undo, true
 	}
 	// Absent key: a fresh insert, InsertFor's exact shape (insertLocked —
-	// the same locked half BulkInsertFor rides).
+	// the same locked half BulkInsertFor rides). The undo restores the id
+	// bookkeeping exactly: the override, the created_at stamp, and the id
+	// ceiling the scan bounds read.
 	inserted, ok := d.insertLocked(table, sv, row)
 	if !ok {
+		return nil, nil, false
+	}
+	newID, idOK := rowInt(inserted, "id")
+	if !idOK {
+		return nil, nil, false
+	}
+	undo = func() {
+		delete(t.overrides, newID)
+		delete(t.createdAt, newID)
+		t.count--
+	}
+	return inserted, undo, true
+}
+
+// BulkUpsertFor upserts a LIST of keyed records as ONE call (consumer-
+// feedback arc I1, design-consumer-feedback §2): the collections form of
+// UpsertFor, all-or-nothing per call (ruling 2). Unlike the sandbox's bulk
+// INSERT — whose pre-validated list cannot half-apply — a keyed upsert's
+// failure IS mid-call-reachable (a record whose key exists only on an
+// out-of-scope row denies after earlier records have already replaced or
+// inserted), so the call keeps an undo list: every applied record's
+// upsertLocked undo closure is retained, and ANY failing record undoes the
+// applied half in reverse order before the call answers false — the sandbox's
+// face of the child's transactional rollback, never a partial batch. The
+// stamps are upsertLocked's exactly (REPLACE semantics per record,
+// COPY-ON-BOUNDARY), so a one-element list is byte-identical with the
+// single-row path — the degenerate case is not a second idiom. The empty
+// collection is the legal degenerate call.
+func (d *ScratchDB) BulkUpsertFor(table string, sv ScopeValue, nowMillis int64, rows []*RowValue) ([]*RowValue, bool) {
+	if !sv.Write || scopeExpiredAt(sv, nowMillis) {
 		return nil, false
 	}
-	return inserted, true
+	if len(rows) == 0 {
+		return []*RowValue{}, true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.keys[table]) == 0 {
+		return nil, false
+	}
+	for _, row := range rows {
+		if row == nil {
+			return nil, false
+		}
+	}
+	out := make([]*RowValue, 0, len(rows))
+	var undo []func()
+	for _, row := range rows {
+		stored, undofn, ok := d.upsertLocked(table, sv, row)
+		if !ok {
+			// The all-or-nothing face: any failing record rolls the WHOLE
+			// call back — the applied half is undone in reverse order, so
+			// the caller never sees a partial batch.
+			for i := len(undo) - 1; i >= 0; i-- {
+				undo[i]()
+			}
+			return nil, false
+		}
+		undo = append(undo, undofn)
+		out = append(out, stored)
+	}
+	return out, true
 }
 
 // RowForKey returns the in-scope row whose declared key field holds the
@@ -834,6 +920,84 @@ func (d *ScratchDB) DeleteForKey(table string, sv ScopeValue, nowMillis int64, k
 		}
 	}
 	return false
+}
+
+// BulkDeleteForKey deletes a LIST of keys as ONE call (consumer-feedback arc
+// I1, design-consumer-feedback §2 — R12's keyed delete face, ruling 2): the
+// collections form of DeleteForKey, all-or-nothing per call. Each key
+// resolves under ONE write lock exactly as DeleteForKey resolves (the
+// keyMatchesLocked walk over the scope's visible rows); a key that is
+// absent, out-of-scope, or already deleted by an EARLIER RECORD OF THIS CALL
+// (a duplicate) denies the whole call, and the applied half is un-deleted in
+// reverse order — the sandbox's face of the child's transactional rollback,
+// never a partial batch, never a silent drop. The result is Unit with no
+// count (ruling 2): the bulk delete either removes every key in the call or
+// leaves the table byte-identical. The empty collection is the legal
+// degenerate call.
+func (d *ScratchDB) BulkDeleteForKey(table string, sv ScopeValue, nowMillis int64, keys []*RowValue) bool {
+	if !sv.Write || scopeExpiredAt(sv, nowMillis) {
+		return false
+	}
+	if len(keys) == 0 {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.keys[table]) == 0 {
+		return false
+	}
+	for _, key := range keys {
+		if key == nil {
+			return false
+		}
+	}
+	// The undo list: one entry per applied delete, carrying exactly what
+	// deleteLocked changed (the deleted bit and the override — which
+	// deleteLocked removes, so it is snapshotted before the delete).
+	type undoEntry struct {
+		id       int64
+		override *RowValue
+		had      bool
+	}
+	applied := make([]undoEntry, 0, len(keys))
+	rollback := func() {
+		for i := len(applied) - 1; i >= 0; i-- {
+			u := applied[i]
+			t := d.tables[table]
+			delete(t.deleted, u.id)
+			if u.had {
+				t.overrides[u.id] = u.override
+			} else {
+				delete(t.overrides, u.id)
+			}
+		}
+	}
+	for _, key := range keys {
+		id := int64(-1)
+		for _, row := range d.rowsForLocked(table, sv) {
+			if keyMatchesLocked(row, key) {
+				if rid, ok := rowInt(row, "id"); ok {
+					id = rid
+				}
+				break
+			}
+		}
+		if id < 0 {
+			// Absent or out-of-scope: the single form's denial, whole call —
+			// the key is a within-scope selector (no existence oracle), and
+			// a denied delete never removes a row beside.
+			rollback()
+			return false
+		}
+		t := d.tables[table]
+		old, had := t.overrides[id]
+		if !d.deleteLocked(table, id) {
+			rollback()
+			return false
+		}
+		applied = append(applied, undoEntry{id: id, override: old, had: had})
+	}
+	return true
 }
 
 // tableCountLocked returns a materialized table's id ceiling (the scan bound

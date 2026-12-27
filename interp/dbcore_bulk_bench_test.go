@@ -184,7 +184,7 @@ func bulkBenchFrames(tb testing.TB, g *Gym, sv ScopeValue, rows ListValue) (int,
 	if !ok {
 		tb.Fatal("scopeWire refused the bench writer")
 	}
-	chunks, err := chunkBulkRows(studentsTable, "bench-batch", scope, fields)
+	chunks, err := chunkBulkRows(dbproto.OpInsertFor, studentsTable, "bench-batch", scope, fields)
 	if err != nil {
 		tb.Fatalf("chunkBulkRows: %v", err)
 	}

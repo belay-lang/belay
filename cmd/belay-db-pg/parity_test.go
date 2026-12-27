@@ -703,6 +703,110 @@ func TestParityMatrix(t *testing.T) {
 		})
 	})
 
+	// keyed_bulk pins the keyed family's BULK parity (consumer-feedback arc
+	// I1, design-consumer-feedback §2): the chunked per-call transaction
+	// riding the keyed verbs — ONE `upsert_for` call's frames commit the
+	// stamped rows (the REPLACE face included: the whole fields blob swaps,
+	// never merges), the torn call rolls the WHOLE call back naming the
+	// failing record byte-identically (a missing key field is the crafted
+	// failure — ErrorBulkRecord with `upsert_for`), the zero-affected bulk
+	// delete denies whole-call (an earlier key's delete rolls back with it),
+	// the malformed key refuses with ErrorBulkKey, and the SINGLE-key delete
+	// rides its pre-arc wire shape untouched (no `keys`/`batch`/`final`). The
+	// cell runs in the FIELDS-ONLY mode (`plain` + key): a keyed table is
+	// REQUIRED to be fields-only — the same posture the keyed_upsert and
+	// bulk_insert cells run.
+	t.Run("keyed_bulk", func(t *testing.T) {
+		childDSN := paritySchema(t, dsn)
+		env := append(localPairEnv(), "BELAY_DB_SEAL=plain")
+		sq, pgc := startParityPair(t, sqliteBin, pgBin, childDSN, nil, env...)
+		defer sq.stop(t)
+		defer pgc.stop(t)
+		entryRow := func(path string, n int64) map[string]dbproto.Value {
+			return map[string]dbproto.Value{"path": dbproto.NewString(path), "n": dbproto.NewInt(n)}
+		}
+		entryKey := func(path string) map[string]dbproto.Value {
+			return map[string]dbproto.Value{"path": dbproto.NewString(path)}
+		}
+		driveParity(t, sq, pgc, []dbproto.Request{
+			{ID: 1, Op: dbproto.OpDeclare, Schema: &dbproto.SchemaMeta{
+				Table:     "entry",
+				Fields:    []dbproto.FieldMeta{{Name: "path", Type: "String"}, {Name: "n", Type: "Int"}},
+				KeyFields: []string{"path"},
+			}},
+			// The frame validations, before any SQL — both keyed verbs.
+			{ID: 2, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"),
+				Rows: []map[string]dbproto.Value{entryRow("/a", 1)}}, // no batch id
+			{ID: 3, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k1",
+				Rows: []map[string]dbproto.Value{}}, // the empty chunk
+			{ID: 4, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"),
+				Keys: []map[string]dbproto.Value{entryKey("/a")}}, // no batch id
+			{ID: 5, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k0",
+				Keys: nil}, // a batch id with no keys collection
+			// THE COMMIT CALL: two frames of one batch id. Frame 1 is NOT
+			// final — its transaction must still be open between frames — and
+			// the Final frame commits. Fresh ids are dense 1..3 across the
+			// call, and the responses carry the stamped rows in the caller's
+			// order (the read-back inside the call's tx).
+			{ID: 6, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k1",
+				Rows: []map[string]dbproto.Value{entryRow("/a", 1), entryRow("/b", 2)}},
+			{ID: 7, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k1", Final: true,
+				Rows: []map[string]dbproto.Value{{"path": dbproto.NewString("/b"), "m": dbproto.NewInt(5)}, entryRow("/c", 3)}},
+			// The read-backs prove the commit: /b was REPLACED, not merged —
+			// the field the source dropped is dropped.
+			{ID: 8, Op: dbproto.OpRowsFor, Table: "entry", Scope: studentScope("s1")},
+			{ID: 9, Op: dbproto.OpRowForKey, Table: "entry", Scope: studentScope("s1"),
+				Key: entryKey("/b")},
+			{ID: 10, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // 3
+			// THE TORN CALL: frame 1 upserts /d; the Final frame's second
+			// record carries NO key field — the child refuses with
+			// ErrorBulkRecord naming record 2 (the batch-relative index) and
+			// the whole call rolls back, frame 1's upsert included.
+			{ID: 11, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k2",
+				Rows: []map[string]dbproto.Value{entryRow("/d", 4)}},
+			{ID: 12, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k2", Final: true,
+				Rows: []map[string]dbproto.Value{entryRow("/e", 5), {"n": dbproto.NewInt(6)}}},
+			// All-or-nothing: /d never existed.
+			{ID: 13, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // still 3
+			{ID: 14, Op: dbproto.OpRowForKey, Table: "entry", Scope: studentScope("s1"),
+				Key: entryKey("/d")}, // the honest miss
+			// The aborted call released the busy state: a clean call upserts.
+			{ID: 15, Op: dbproto.OpUpsertFor, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k3", Final: true,
+				Rows: []map[string]dbproto.Value{entryRow("/clean", 7)}},
+			{ID: 16, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // 4
+			// THE ZERO-AFFECTED DELETE DENIAL: a bulk delete whose second key
+			// is absent denies the WHOLE call — the first key's delete (a
+			// real one) rolls back with it. The key is a within-scope
+			// selector and the scope stays no-existence-oracle, so the
+			// zero-affected answer is the single form's denial, rolled back.
+			{ID: 17, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k4", Final: true,
+				Keys: []map[string]dbproto.Value{entryKey("/a"), entryKey("/absent")}},
+			{ID: 18, Op: dbproto.OpRowForKey, Table: "entry", Scope: studentScope("s1"),
+				Key: entryKey("/a")}, // survived the rollback
+			// A committing bulk delete: both keys go, Unit all-or-nothing (no
+			// count on the wire — ruling 2).
+			{ID: 19, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k5", Final: true,
+				Keys: []map[string]dbproto.Value{entryKey("/b"), entryKey("/c")}},
+			{ID: 20, Op: dbproto.OpRowForKey, Table: "entry", Scope: studentScope("s1"),
+				Key: entryKey("/b")}, // gone: the honest miss
+			{ID: 21, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // 2
+			// THE MALFORMED KEY: a key whose tagged value carries no tag is
+			// refused with ErrorBulkKey naming the key (the batch-relative
+			// index plus the key's rendering) — the delete call's torn face.
+			{ID: 22, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"), Batch: "k6", Final: true,
+				Keys: []map[string]dbproto.Value{{"path": {}}}},
+			{ID: 23, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // still 2
+			// THE SINGLE-KEY DELETE: the pre-arc wire shape — no `keys`, no
+			// `batch`, no `final` — is byte-identical and still rides the
+			// single form's own statement.
+			{ID: 24, Op: dbproto.OpDeleteForKey, Table: "entry", Scope: studentWriteScope("s1"),
+				Key: entryKey("/a")},
+			{ID: 25, Op: dbproto.OpRowForKey, Table: "entry", Scope: studentScope("s1"),
+				Key: entryKey("/a")}, // gone
+			{ID: 26, Op: dbproto.OpCountFor, Table: "entry", Scope: adminScope()}, // 1
+		})
+	})
+
 	t.Run("aggregates", func(t *testing.T) {
 		childDSN := paritySchema(t, dsn)
 		sq, pgc := startParityPair(t, sqliteBin, pgBin, childDSN, nil, localPairEnv()...)

@@ -1004,10 +1004,22 @@ func dispatch(ctx context.Context, pool *pgxpool.Pool, batches *batchSet, req db
 	case dbproto.OpDeleteFor:
 		return deleteFor(dp, ctx, pool, table, resp, req, nowMS)
 	case dbproto.OpUpsertFor:
+		// The keyed bulk form (consumer-feedback arc I1): Rows/Batch present
+		// is the chunked upsert call; the bare single-row form is
+		// byte-identical with the pre-arc wire.
+		if req.Rows != nil || req.Batch != "" {
+			return upsertForBulk(dp, ctx, pool, batches, table, resp, req, nowMS)
+		}
 		return upsertFor(dp, ctx, pool, table, resp, req, nowMS)
 	case dbproto.OpRowForKey:
 		return rowForKey(dp, ctx, pool, table, resp, req, nowMS)
 	case dbproto.OpDeleteForKey:
+		// The keyed delete's bulk form (consumer-feedback arc I1):
+		// Keys/Batch present is the chunked keyed delete call; the bare
+		// single-key form is byte-identical with the pre-arc wire.
+		if req.Keys != nil || req.Batch != "" {
+			return deleteForKeyBulk(dp, ctx, pool, batches, table, resp, req, nowMS)
+		}
 		return deleteForKey(dp, ctx, pool, table, resp, req, nowMS)
 	case dbproto.OpHealth:
 		resp.OK = true
@@ -1673,11 +1685,11 @@ func insertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batche
 	// The frame validations are protocol, pre-SQL, byte-identically with the
 	// sqlite twin (dbproto's shared texts).
 	if req.Batch == "" {
-		resp.Error = dbproto.ErrorBulkNoBatch()
+		resp.Error = dbproto.ErrorBulkNoBatch(dbproto.OpInsertFor, "rows")
 		return resp
 	}
 	if len(req.Rows) == 0 {
-		resp.Error = dbproto.ErrorBulkNoRows()
+		resp.Error = dbproto.ErrorBulkNoRows(dbproto.OpInsertFor, "rows")
 		return resp
 	}
 	// The write gate is insertFor's: liveness and the Write bit, else a
@@ -1744,7 +1756,7 @@ func insertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batche
 		if serr != nil {
 			batches.abort(ctx, req.Batch)
 			fmt.Fprintf(os.Stderr, "belay-db-pg: batch %s record %d: %v\n", req.Batch, ob.rows+i, serr)
-			resp.Error = dbproto.ErrorBulkRecord(table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
+			resp.Error = dbproto.ErrorBulkRecord(dbproto.OpInsertFor, table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
 			return resp
 		}
 		if dp.seal.Blob {
@@ -1754,7 +1766,7 @@ func insertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batche
 		if err := ob.tx.QueryRow(ctx, "SELECT COALESCE(MAX(id), 0) + 1 FROM "+table).Scan(&newID); err != nil {
 			batches.abort(ctx, req.Batch)
 			fmt.Fprintf(os.Stderr, "belay-db-pg: batch %s record %d: %v\n", req.Batch, ob.rows+i, err)
-			resp.Error = dbproto.ErrorBulkRecord(table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
+			resp.Error = dbproto.ErrorBulkRecord(dbproto.OpInsertFor, table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
 			return resp
 		}
 		if i == 0 {
@@ -1768,7 +1780,7 @@ func insertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batche
 			// record among the call's) goes to stderr, never the wire.
 			batches.abort(ctx, req.Batch)
 			fmt.Fprintf(os.Stderr, "belay-db-pg: batch %s record %d: %v\n", req.Batch, ob.rows+i, err)
-			resp.Error = dbproto.ErrorBulkRecord(table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
+			resp.Error = dbproto.ErrorBulkRecord(dbproto.OpInsertFor, table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
 			return resp
 		}
 	}
@@ -1809,6 +1821,302 @@ func insertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batche
 		// the call is forgotten. A failed commit is the loud store error —
 		// the abort's Rollback is a no-op on the already-ended tx, and the
 		// entry leaves the map either way.
+		if err := ob.tx.Commit(ctx); err != nil {
+			batches.abort(ctx, req.Batch)
+			resp.Error = err.Error()
+			return resp
+		}
+		batches.drop(req.Batch)
+	}
+	return resp
+}
+
+// upsertForBulk is the collections form of upsert_for (consumer-feedback arc
+// I1, design-consumer-feedback §2), the layer-4 go.postgres half of
+// `db.upsert_for(p, [r1, r2, …])` — insertForBulk's chunked per-call
+// transaction riding the KEYED write, the sqlite twin's shape in the $n
+// dialect. The trusted parent chunks the caller's list by MEASURED size and
+// sends ONE call's frames back-to-back under its round-trip lock; this child
+// holds ONE transaction per call across frames, commits on the Final frame,
+// and ANY failing record rolls the WHOLE call back — the refusal NAMES the
+// record (the batch-relative index plus RecordText), byte-identically with
+// the twin (the parity harness compares the text).
+//
+// EACH RECORD'S CONFLICT RESOLUTION IS UNCHANGED (ruling 1): every record
+// rides upsertFor's exact native-atomic statement — the ON CONFLICT by the
+// key-extraction expression, REPLACE-ALL-FIELDS, the DO UPDATE's WHERE the
+// scoped-keyed belt with the table-qualified, shifted scope fragment —
+// executed INSIDE the call's transaction. The bulk form changes only how
+// many rows one call carries, never how a single row's conflict resolves.
+// The read-back runs per record in the caller's order AFTER the frame's
+// execs, INSIDE the call's tx (queryManyOn over the open tx): the key
+// predicate AND the scope predicate, then the rowVisible belt — the UNIQUE
+// expression index makes a key table-wide unique, so a read-back is exactly
+// one row.
+func upsertForBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batches *batchSet, table string, resp dbproto.Response, req dbproto.Request, nowMS int64) dbproto.Response {
+	// The frame validations are protocol, pre-SQL, byte-identically with the
+	// sqlite twin (dbproto's shared texts).
+	if req.Batch == "" {
+		resp.Error = dbproto.ErrorBulkNoBatch(dbproto.OpUpsertFor, "rows")
+		return resp
+	}
+	if len(req.Rows) == 0 {
+		resp.Error = dbproto.ErrorBulkNoRows(dbproto.OpUpsertFor, "rows")
+		return resp
+	}
+	// The write gate is upsertFor's: liveness and the Write bit, else a
+	// denial — and a mid-call denial aborts the call's transaction, nothing
+	// of it surviving.
+	_, _, live := scopeWhere(req.Scope, nowMS)
+	if !live || req.Scope == nil || !req.Scope.Write {
+		batches.abort(ctx, req.Batch)
+		resp.OK = true
+		resp.Denied = true
+		return resp
+	}
+	ob, open := batches.batches[req.Batch]
+	if !open {
+		// The one-open-batch guard (ErrorBulkBusy): the sqlite twin's exact
+		// shape — and the pool's spare connections must never widen it into
+		// two concurrent batch transactions.
+		if openID, busy := batches.busy(); busy {
+			resp.Error = dbproto.ErrorBulkBusy(openID, req.Batch)
+			return resp
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			resp.Error = err.Error()
+			return resp
+		}
+		ob = &openBatch{tx: tx}
+		// The call's tx is registered BEFORE the first write: a frame is
+		// either entirely inside the call's transaction or answered before
+		// any of it, never half-outside.
+		batches.put(req.Batch, ob)
+	}
+	keys := dp.tables.keysOf(table)
+	// The VALUES binds are $1..$4; the DO UPDATE's WHERE fragment shifts past
+	// them and is TABLE-QUALIFIED — upsertFor's exact shape (the pg dialect's
+	// ambiguity note lives there). The statement is the same for every record
+	// of the table+scope; it is rendered once and its text is the response's
+	// SQL diagnostic.
+	where, scopeArgs, _ := scopeWhere(req.Scope, nowMS)
+	sqlText := "INSERT INTO " + table + " (id, owner, org, fields, created_at) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM " + table + "), $1, $2, $3::jsonb, $4)" +
+		" ON CONFLICT (" + keyExtraction(keys[0]) + ") DO UPDATE SET fields = excluded.fields"
+	if where != "" {
+		sqlText += " WHERE " + shiftPlaceholders(table+"."+where, 4)
+	}
+	// Pass 1 — every record's upsert, inside the call's tx.
+	type rowRead struct {
+		keyWhere string
+		keyArgs  []any
+	}
+	reads := make([]rowRead, 0, len(req.Rows))
+	for i, wire := range req.Rows {
+		fail := func(err error) dbproto.Response {
+			batches.abort(ctx, req.Batch)
+			fmt.Fprintf(os.Stderr, "belay-db-pg: batch %s record %d: %v\n", req.Batch, ob.rows+i, err)
+			resp.Error = dbproto.ErrorBulkRecord(dbproto.OpUpsertFor, table, req.Batch, ob.rows+i, dbproto.RecordText(keys, wire))
+			return resp
+		}
+		keyValues := make(map[string]dbproto.Value, len(keys))
+		for _, k := range keys {
+			if v, ok := wire[k]; ok {
+				keyValues[k] = v
+			}
+		}
+		if err := dbproto.ValidateRequestKey(table, keys, keyValues); err != nil {
+			return fail(err)
+		}
+		// The read-back's key predicate is numbered from $1 — it is the FIRST
+		// fragment of its own statement.
+		keyWhere, keyArgs, err := keyWhereAndArgs(keys, keyValues, 1)
+		if err != nil {
+			return fail(err)
+		}
+		// Identity columns are pinned out of the request, exactly as
+		// upsertFor pins them.
+		fields := make(map[string]dbproto.Value, len(wire))
+		for k, v := range wire {
+			switch k {
+			case "id", "owner", "org":
+				continue
+			}
+			fields[k] = v
+		}
+		// The at-rest write rule is upsertFor's (I6/I7): Secret fields
+		// envelope FIRST, then the blob seals — under the blob seal the
+		// payload crosses as a QUOTED JSON string so `$3::jsonb` accepts it.
+		payload, serr := dp.seal.StoreRow(table, fields, dp.tables.secretsOf(table))
+		if serr != nil {
+			return fail(serr)
+		}
+		if dp.seal.Blob {
+			payload = quotedJSON(payload)
+		}
+		sqlArgs := []any{req.Scope.Owner, req.Scope.Org, payload, nowMS}
+		if where != "" {
+			sqlArgs = append(sqlArgs, scopeArgs...)
+		}
+		if _, err := ob.tx.Exec(ctx, sqlText, sqlArgs...); err != nil {
+			// The all-or-nothing refusal: the whole call rolls back and the
+			// failure names the record. The driver's dialect text goes to
+			// stderr, never the wire.
+			return fail(err)
+		}
+		reads = append(reads, rowRead{keyWhere: keyWhere, keyArgs: keyArgs})
+	}
+	ob.rows += len(req.Rows)
+
+	// Pass 2 — the belt read-back, per record in the caller's order, INSIDE
+	// the call's tx: key predicate AND scope predicate (the scope fragment
+	// shifted past the key binds), then rowVisible. A read-back that misses
+	// (an out-of-scope conflicting key the DO UPDATE's WHERE left untouched)
+	// or that the belt refuses ends the whole call — nothing of it survives.
+	stamped := make([]dbproto.Row, 0, len(req.Rows))
+	for _, read := range reads {
+		readWhere := read.keyWhere
+		readArgs := append([]any{}, read.keyArgs...)
+		if where != "" {
+			readWhere += " AND " + shiftPlaceholders(where, len(readArgs))
+			readArgs = append(readArgs, scopeArgs...)
+		}
+		rows, _, err := queryManyOn(dp, ctx, ob.tx, table, readWhere, readArgs)
+		if err != nil {
+			batches.abort(ctx, req.Batch)
+			resp.Error = err.Error()
+			return resp
+		}
+		if len(rows) != 1 {
+			batches.abort(ctx, req.Batch)
+			resp.OK = true
+			resp.Denied = true
+			return resp
+		}
+		if !rowVisible(req.Scope, &rows[0]) {
+			batches.abort(ctx, req.Batch)
+			resp.OK = true
+			resp.Denied = true
+			return resp
+		}
+		stamped = append(stamped, rows[0])
+	}
+	resp.OK = true
+	resp.Found = true
+	resp.Rows = stamped
+	resp.SQL = sqlText
+	if req.Final {
+		// The commit frame: the call's work becomes visible atomically and
+		// the call is forgotten.
+		if err := ob.tx.Commit(ctx); err != nil {
+			batches.abort(ctx, req.Batch)
+			resp.Error = err.Error()
+			return resp
+		}
+		batches.drop(req.Batch)
+	}
+	return resp
+}
+
+// deleteForKeyBulk is the collections form of delete_for_key (consumer-
+// feedback arc I1, design-consumer-feedback §2 — ruling 2's delete face),
+// the layer-4 go.postgres half of `db.delete_for_key(p, [k1, k2, …])` —
+// insertForBulk's chunked per-call transaction riding the keyed delete, the
+// sqlite twin's shape in the $n dialect. The frames carry the Keys collection
+// plus the call's Batch id; this child holds ONE transaction per call across
+// frames, commits on the Final frame, and ANY failing key rolls the WHOLE
+// call back — the refusal NAMES the key (the batch-relative index plus
+// RecordText), byte-identically with the twin (dbproto.ErrorBulkKey).
+//
+// EACH KEY'S RESOLUTION IS UNCHANGED: the delete statement carries the key
+// predicate AND the scope predicate (deleteForKey's exact shape, executed
+// INSIDE the call's transaction), so a key that is absent or exists only
+// out-of-scope affects zero rows and denies the WHOLE call — the single
+// form's answer, rolled back (the key is a within-scope selector and the
+// scope stays no-existence-oracle). The result is Unit all-or-nothing: no
+// count, because a count would be a lie under all-or-nothing.
+func deleteForKeyBulk(dp dataPlane, ctx context.Context, pool *pgxpool.Pool, batches *batchSet, table string, resp dbproto.Response, req dbproto.Request, nowMS int64) dbproto.Response {
+	// The frame validations are protocol, pre-SQL, byte-identically with the
+	// sqlite twin.
+	if req.Batch == "" {
+		resp.Error = dbproto.ErrorBulkNoBatch(dbproto.OpDeleteForKey, "keys")
+		return resp
+	}
+	if len(req.Keys) == 0 {
+		resp.Error = dbproto.ErrorBulkNoRows(dbproto.OpDeleteForKey, "keys")
+		return resp
+	}
+	// The write gate is deleteForKey's: liveness and the Write bit, else a
+	// denial — and a mid-call denial aborts the call's transaction.
+	_, _, live := scopeWhere(req.Scope, nowMS)
+	if !live || req.Scope == nil || !req.Scope.Write {
+		batches.abort(ctx, req.Batch)
+		resp.OK = true
+		resp.Denied = true
+		return resp
+	}
+	ob, open := batches.batches[req.Batch]
+	if !open {
+		// The one-open-batch guard (ErrorBulkBusy): the sqlite twin's exact
+		// shape.
+		if openID, busy := batches.busy(); busy {
+			resp.Error = dbproto.ErrorBulkBusy(openID, req.Batch)
+			return resp
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			resp.Error = err.Error()
+			return resp
+		}
+		ob = &openBatch{tx: tx}
+		batches.put(req.Batch, ob)
+	}
+	keys := dp.tables.keysOf(table)
+	where, scopeArgs, _ := scopeWhere(req.Scope, nowMS)
+	for i, key := range req.Keys {
+		fail := func(err error) dbproto.Response {
+			batches.abort(ctx, req.Batch)
+			fmt.Fprintf(os.Stderr, "belay-db-pg: batch %s key %d: %v\n", req.Batch, ob.rows+i, err)
+			resp.Error = dbproto.ErrorBulkKey(table, req.Batch, ob.rows+i, dbproto.RecordText(keys, key))
+			return resp
+		}
+		if err := dbproto.ValidateRequestKey(table, keys, key); err != nil {
+			return fail(err)
+		}
+		// The key fragment is this statement's $1..$k; the scope fragment
+		// shifts past it.
+		keyWhere, keyArgs, err := keyWhereAndArgs(keys, key, 1)
+		if err != nil {
+			return fail(err)
+		}
+		// The delete statement is deleteForKey's exact shape, executed
+		// INSIDE the call's transaction.
+		sqlText := "DELETE FROM " + table + " WHERE " + keyWhere
+		sqlArgs := append([]any{}, keyArgs...)
+		if where != "" {
+			sqlText += " AND " + shiftPlaceholders(where, len(sqlArgs))
+			sqlArgs = append(sqlArgs, scopeArgs...)
+		}
+		tag, err := ob.tx.Exec(ctx, sqlText, sqlArgs...)
+		if err != nil {
+			return fail(err)
+		}
+		// pgx v5's CommandTag carries the affected count without an error.
+		if tag.RowsAffected() == 0 {
+			// Absent or out-of-scope key: the single form's denial, whole
+			// call — the earlier keys' deletes roll back with it.
+			batches.abort(ctx, req.Batch)
+			resp.OK = true
+			resp.Denied = true
+			return resp
+		}
+	}
+	ob.rows += len(req.Keys)
+	resp.OK = true
+	resp.SQL = "DELETE FROM " + table
+	if req.Final {
+		// The commit frame: the call's work becomes visible atomically and
+		// the call is forgotten.
 		if err := ob.tx.Commit(ctx); err != nil {
 			batches.abort(ctx, req.Batch)
 			resp.Error = err.Error()

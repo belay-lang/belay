@@ -228,6 +228,15 @@ type Request struct {
 	// not a family member — and a request with no Rows (the single-row form)
 	// is byte-identical on the wire with the pre-arc shape.
 	Rows []map[string]Value `json:"rows,omitempty"`
+	// Keys is the bulk keyed delete's chunk (consumer-feedback arc I1,
+	// design-consumer-feedback §2): this frame's slice of a `List<key>`
+	// argument, each element the same key-map shape the single-row Key
+	// carries (keyed by field name — composite-ready, so a later composite
+	// key is a payload relaxation, not a plumbing change). The op stays
+	// `delete_for_key` — bulk is a FORM, not a family member — and a request
+	// with no Keys (the single-key form) is byte-identical on the wire with
+	// the pre-arc shape.
+	Keys []map[string]Value `json:"keys,omitempty"`
 	// Batch is the bulk call's parent-assigned call id, minted from the same
 	// set-wide allocator as Request.ID (concurrency §5.5 requirement (a) —
 	// the ID allocator stays the child-set manager's). The child keys the
@@ -763,18 +772,22 @@ func ValueText(v Value) string {
 // all-or-nothing refusal's shape is vocabulary, not dialect.
 // ---------------------------------------------------------------------------
 
-// ErrorBulkNoBatch is the protocol refusal for a bulk frame that carries Rows
-// without a Batch id: the chunk has no call to belong to.
-func ErrorBulkNoBatch() string {
-	return "protocol: bulk insert_for carries rows but no batch id"
+// ErrorBulkNoBatch is the protocol refusal for a bulk frame that carries its
+// payload (Rows or Keys) without a Batch id: the chunk has no call to belong
+// to. op names the op the frame carried (the same string the wire op field
+// carries — "insert_for", "upsert_for", "delete_for_key") and noun names the
+// payload ("rows", "keys"); the insert call's bytes are unchanged
+// (ErrorBulkNoBatch("insert_for", "rows") is the pre-arc text).
+func ErrorBulkNoBatch(op, noun string) string {
+	return "protocol: bulk " + op + " carries " + noun + " but no batch id"
 }
 
 // ErrorBulkNoRows is the protocol refusal for a bulk frame that names a Batch
-// but carries no rows. Every bulk frame carries at least one record — the
-// parent's measured chunking never emits an empty chunk — so an empty one is
-// corruption, never a commit frame.
-func ErrorBulkNoRows() string {
-	return "protocol: bulk insert_for carries a batch but no rows"
+// but carries no payload. Every bulk frame carries at least one record or key
+// — the parent's measured chunking never emits an empty chunk — so an empty
+// one is corruption, never a commit frame.
+func ErrorBulkNoRows(op, noun string) string {
+	return "protocol: bulk " + op + " carries a batch but no " + noun
 }
 
 // ErrorBulkBusy is the one-open-batch guard: a second batch id cannot begin
@@ -793,9 +806,23 @@ func ErrorBulkBusy(open, incoming string) string {
 // call rolled back, and the failure NAMES the record — the batch-relative row
 // index (0-based: the record's position in the caller's list) plus the
 // record's deterministic field rendering (RecordText, its natural key named
-// first when the table declares one). Never a bare "failed".
-func ErrorBulkRecord(table, batch string, index int, record string) string {
-	return "insert_for: table " + strconv.Quote(table) + " batch " + strconv.Quote(batch) + " record " + strconv.Itoa(index) + " failed: the whole call rolled back — " + record
+// first when the table declares one). Never a bare "failed". op names the op
+// the frame carried ("insert_for", "upsert_for" — the keyed bulk upsert's
+// failing record is the same refusal, its op named); the insert call's bytes
+// are unchanged.
+func ErrorBulkRecord(op, table, batch string, index int, record string) string {
+	return op + ": table " + strconv.Quote(table) + " batch " + strconv.Quote(batch) + " record " + strconv.Itoa(index) + " failed: the whole call rolled back — " + record
+}
+
+// ErrorBulkKey is the keyed bulk delete's all-or-nothing refusal
+// (consumer-feedback arc I1, design-consumer-feedback §2 — ruling 2's delete
+// face): the whole call rolled back, and the failure NAMES the key — the
+// batch-relative key index (0-based: the key's position in the caller's
+// list) plus the key's deterministic rendering (RecordText over the key's
+// own fields). Never a bare "failed", and never a silent drop: a failing key
+// ends the whole call with every earlier key's delete rolled back with it.
+func ErrorBulkKey(table, batch string, index int, key string) string {
+	return "delete_for_key: table " + strconv.Quote(table) + " batch " + strconv.Quote(batch) + " key " + strconv.Itoa(index) + " failed: the whole call rolled back — " + key
 }
 
 // RecordText renders one record's fields deterministically for the bulk

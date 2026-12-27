@@ -103,6 +103,22 @@ type RowStore interface {
 	// an empty list, no store traffic. A read scope, an expired scope, or a
 	// nil record in the list returns false.
 	BulkInsertFor(table string, sv ScopeValue, nowMillis int64, rows []*RowValue) ([]*RowValue, bool)
+	// BulkUpsertFor is the collections form of UpsertFor (consumer-feedback
+	// arc I1, design-consumer-feedback §2 — R12): a LIST of keyed records
+	// crosses as ONE call — the same write-scope guard as every write, then
+	// all-or-nothing per call (ruling 2): any failing record rolls the WHOLE
+	// call back, so the caller never sees a partial batch, and the failure
+	// names its record (the child's dbproto.ErrorBulkRecord). EACH RECORD'S
+	// CONFLICT RESOLUTION IS UNCHANGED: the child's existing native-atomic
+	// `ON CONFLICT` runs per record inside the call's transaction — bulk
+	// changes only how many rows one call carries, never how a single row's
+	// conflict resolves. The stamped rows return in the caller's order, each
+	// re-checked against the scopeVisible belt exactly as UpsertFor's single
+	// row is. The empty collection is the legal degenerate call: a live
+	// write scope upserts nothing and answers an empty list, no store
+	// traffic. A read scope, an expired scope, or a nil record in the list
+	// returns false.
+	BulkUpsertFor(table string, sv ScopeValue, nowMillis int64, rows []*RowValue) ([]*RowValue, bool)
 	// DeleteFor removes an in-scope row. The same denials as UpdateFor apply.
 	DeleteFor(table string, sv ScopeValue, nowMillis int64, id int64) bool
 
@@ -135,6 +151,20 @@ type RowStore interface {
 	// same denials as DeleteFor apply, and an absent key affects zero rows
 	// and answers false, the same shape as an out-of-scope key.
 	DeleteForKey(table string, sv ScopeValue, nowMillis int64, key *RowValue) bool
+	// BulkDeleteForKey is the collections form of DeleteForKey
+	// (consumer-feedback arc I1, design-consumer-feedback §2 — R12's keyed
+	// delete face, ruling 2): a LIST of keys crosses as ONE call, all-or-
+	// nothing per call — any failing key rolls the WHOLE call back (the
+	// child's dbproto.ErrorBulkKey names the batch-relative key), and the
+	// result is Unit with no count: a count would be a lie under
+	// all-or-nothing. EACH KEY'S RESOLUTION IS UNCHANGED: a key that is
+	// absent or exists only out-of-scope affects zero rows and denies the
+	// whole call (the single form's answer — the key is a within-scope
+	// selector and the scope stays no-existence-oracle). The empty
+	// collection is the legal degenerate call: a live write scope deletes
+	// nothing and answers true. A read scope, an expired scope, or a nil key
+	// in the list returns false.
+	BulkDeleteForKey(table string, sv ScopeValue, nowMillis int64, keys []*RowValue) bool
 
 	// AggregateFor folds an Int field over exactly the rows a scope may see.
 	// The row set is RowsFor's set: same provider predicate, same belt, no

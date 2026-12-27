@@ -1065,7 +1065,7 @@ func (s *dbForeignStore) BulkInsertFor(table string, sv ScopeValue, nowMillis in
 		return nil, false
 	}
 	batch := s.client.mintBatch()
-	chunks, err := chunkBulkRows(table, batch, scope, fields)
+	chunks, err := chunkBulkRows(dbproto.OpInsertFor, table, batch, scope, fields)
 	if err != nil {
 		s.setErr(err)
 		return nil, false
@@ -1114,11 +1114,43 @@ func (s *dbForeignStore) BulkInsertFor(table string, sv ScopeValue, nowMillis in
 // always assumes the Final=true envelope (the largest frame shape), so every
 // frame the call emits — middle frames included — fits. The child answers
 // ErrorFrameTooLong and keeps serving if one ever slipped; measured chunking
-// means it cannot.
-func chunkBulkRows(table, batch string, scope *dbproto.Scope, fields []map[string]dbproto.Value) ([][]map[string]dbproto.Value, error) {
-	fits := func(rows []map[string]dbproto.Value) bool {
-		req := dbproto.Request{Op: dbproto.OpInsertFor, Table: table, Scope: scope, Batch: batch, Final: true, Rows: rows}
-		frame, err := dbproto.FrameRequest(req)
+// means it cannot. op names the row-carrying op the frames ride
+// (OpInsertFor, or OpUpsertFor — the keyed bulk upsert's Rows collection is
+// the same chunk shape), so the measurement renders the op the call will
+// actually send, never a proxy for it.
+func chunkBulkRows(op, table, batch string, scope *dbproto.Scope, fields []map[string]dbproto.Value) ([][]map[string]dbproto.Value, error) {
+	return chunkBulkMeasured(func(chunk []map[string]dbproto.Value, final bool) dbproto.Request {
+		return dbproto.Request{Op: op, Table: table, Scope: scope, Batch: batch, Final: final, Rows: chunk}
+	}, fields, "record", bulkVerb(op))
+}
+
+// chunkBulkKeys packs one bulk keyed delete's keys into per-frame chunks,
+// measured exactly as chunkBulkRows measures records (the frame carries the
+// Keys collection instead of Rows — the wire's one-field difference the
+// measurement renders honestly).
+func chunkBulkKeys(table, batch string, scope *dbproto.Scope, keys []map[string]dbproto.Value) ([][]map[string]dbproto.Value, error) {
+	return chunkBulkMeasured(func(chunk []map[string]dbproto.Value, final bool) dbproto.Request {
+		return dbproto.Request{Op: dbproto.OpDeleteForKey, Table: table, Scope: scope, Batch: batch, Final: final, Keys: chunk}
+	}, keys, "key", "delete")
+}
+
+// bulkVerb trims the op's `_for` tail for the chunking refusal's wording
+// ("insert_for" → "bulk insert", "upsert_for" → "bulk upsert").
+func bulkVerb(op string) string {
+	return strings.TrimSuffix(op, "_for")
+}
+
+// chunkBulkMeasured is the measured packing both chunkers share (record
+// chunks and key chunks): build renders a candidate frame (the measurement
+// always asks for the Final=true envelope), items are packed in the caller's
+// order while the rendered frame stays within MaxFrameBytes, and a single
+// item larger than the cap fails the call NAMING it — kind is the caller's
+// wording for the item ("record", "key"), verb the call's verb word
+// ("insert", "upsert", "delete") for the refusal's prefix. Never a fixed
+// count, never a silent drop.
+func chunkBulkMeasured(build func([]map[string]dbproto.Value, bool) dbproto.Request, items []map[string]dbproto.Value, kind, verb string) ([][]map[string]dbproto.Value, error) {
+	fits := func(chunk []map[string]dbproto.Value) bool {
+		frame, err := dbproto.FrameRequest(build(chunk, true))
 		if err != nil {
 			return false
 		}
@@ -1126,11 +1158,11 @@ func chunkBulkRows(table, batch string, scope *dbproto.Scope, fields []map[strin
 	}
 	chunks := make([][]map[string]dbproto.Value, 0, 1)
 	var cur []map[string]dbproto.Value
-	for i := range fields {
+	for i := range items {
 		if len(cur) > 0 {
 			cand := make([]map[string]dbproto.Value, len(cur)+1)
 			copy(cand, cur)
-			cand[len(cur)] = fields[i]
+			cand[len(cur)] = items[i]
 			if fits(cand) {
 				cur = cand
 				continue
@@ -1138,14 +1170,14 @@ func chunkBulkRows(table, batch string, scope *dbproto.Scope, fields []map[strin
 			chunks = append(chunks, cur)
 			cur = nil
 		}
-		// An empty current chunk: this record must fit a frame alone — a
-		// single record larger than the child's 1 MiB frame cannot cross the
+		// An empty current chunk: this item must fit a frame alone — a
+		// single item larger than the child's 1 MiB frame cannot cross the
 		// wire as one op, and the failure names it (the parked error the run
 		// surfaces), never a silent drop.
-		if !fits([]map[string]dbproto.Value{fields[i]}) {
-			return nil, fmt.Errorf("bulk insert: record %d alone exceeds the %d-byte frame cap; a single record cannot cross one frame", i, dbproto.MaxFrameBytes)
+		if !fits([]map[string]dbproto.Value{items[i]}) {
+			return nil, fmt.Errorf("bulk %s: %s %d alone exceeds the %d-byte frame cap; a single %s cannot cross one frame", verb, kind, i, dbproto.MaxFrameBytes, kind)
 		}
-		cur = []map[string]dbproto.Value{fields[i]}
+		cur = []map[string]dbproto.Value{items[i]}
 	}
 	if len(cur) > 0 {
 		chunks = append(chunks, cur)
@@ -1215,6 +1247,93 @@ func (s *dbForeignStore) UpsertFor(table string, sv ScopeValue, nowMillis int64,
 	return updated, true
 }
 
+// BulkUpsertFor upserts a LIST of records as ONE call (consumer-feedback arc
+// I1, design-consumer-feedback §2): the collections form of UpsertFor — R12's
+// bulk keyed write, riding BulkInsertFor's landed machinery verbatim. The
+// same write-scope guard applies; the records chunk across the child's 1 MiB
+// frames by MEASURED size, the call rides ONE batch id minted from the
+// set-wide allocator, and the frames are sent back-to-back under the
+// round-trip lock (callFrames — ONE logical round-trip, no other op can
+// interleave onto the child mid-call). The child holds the call's transaction
+// across frames and commits on the Final frame; ANY failing record rolls the
+// whole call back, and the child's named-record refusal surfaces as the
+// parked backend error (dbproto.ErrorBulkRecord names the batch-relative
+// index and the record's fields). EACH ROW'S CONFLICT RESOLUTION IS UNCHANGED
+// (ruling 1): every record rides the child's existing native-atomic `ON
+// CONFLICT` statement inside the call's transaction — the bulk form changes
+// only how many rows one call carries, never how a single row's conflict
+// resolves. The returned rows are the stamped copies in the caller's order,
+// decoded through the no-echo secrecy layer and re-checked against the
+// scopeVisible belt exactly as UpsertFor's single row is.
+//
+// The empty collection is the legal degenerate call: a live write scope
+// upserts nothing and answers an empty list — no frames cross the wire. A
+// one-element list rides the same machinery (the bulk form); the pre-arc
+// single-row call (a bare Row argument, no Rows, no Batch) stays
+// byte-identical — the one-idiom rule's degenerate case is the general
+// form's, not a second spelling.
+func (s *dbForeignStore) BulkUpsertFor(table string, sv ScopeValue, nowMillis int64, rows []*RowValue) ([]*RowValue, bool) {
+	if !sv.Write || scopeExpiredAt(sv, nowMillis) {
+		return nil, false
+	}
+	if len(rows) == 0 {
+		return []*RowValue{}, true
+	}
+	fields := make([]map[string]dbproto.Value, len(rows))
+	for i, row := range rows {
+		f, err := rowToWire(row)
+		if err != nil {
+			s.setErr(err)
+			return nil, false
+		}
+		fields[i] = f
+	}
+	scope, ok := s.scopeWire(table, sv, nowMillis)
+	if !ok {
+		return nil, false
+	}
+	batch := s.client.mintBatch()
+	chunks, err := chunkBulkRows(dbproto.OpUpsertFor, table, batch, scope, fields)
+	if err != nil {
+		s.setErr(err)
+		return nil, false
+	}
+	frames := make([]dbproto.Request, 0, len(chunks))
+	for i, chunk := range chunks {
+		frames = append(frames, dbproto.Request{
+			Op:    dbproto.OpUpsertFor,
+			Table: table,
+			Scope: scope,
+			Batch: batch,
+			Final: i == len(chunks)-1,
+			Rows:  chunk,
+		})
+	}
+	resps, denied, err := s.client.callFrames(frames)
+	if err != nil {
+		s.setErr(err)
+		return nil, false
+	}
+	if denied {
+		return nil, false
+	}
+	out := make([]*RowValue, 0, len(rows))
+	for _, resp := range resps {
+		decoded, err := s.decodeRows(resp.Rows, table)
+		if err != nil {
+			s.setErr(err)
+			return nil, false
+		}
+		for _, row := range decoded {
+			if !scopeVisible(sv, row) {
+				return nil, false
+			}
+			out = append(out, row)
+		}
+	}
+	return out, true
+}
+
 // RowForKey reads the in-scope row whose declared key field holds the
 // request's key value (record-surface arc I2, the keyed READ — the owner's
 // flag ruling 1). key is a RowValue whose Fields carries exactly the declared
@@ -1280,6 +1399,74 @@ func (s *dbForeignStore) DeleteForKey(table string, sv ScopeValue, nowMillis int
 		Key:   wire,
 	})
 	return ok && !resp.Denied
+}
+
+// BulkDeleteForKey deletes a LIST of keys as ONE call (consumer-feedback arc
+// I1, design-consumer-feedback §2 — R12's keyed delete face, ruling 2): the
+// collections form of DeleteForKey, riding the same chunked per-call-ID
+// transaction. The keys chunk by MEASURED size (chunkBulkKeys), the call
+// rides ONE batch id, and the frames are sent back-to-back under the
+// round-trip lock. The child holds the call's transaction across frames and
+// commits on the Final frame; ANY failing key rolls the whole call back, and
+// the child's named-key refusal surfaces as the parked backend error
+// (dbproto.ErrorBulkKey names the batch-relative index and the key's
+// rendering). EACH KEY'S RESOLUTION IS UNCHANGED: a key that is absent or
+// exists only out-of-scope affects zero rows and denies the WHOLE call (the
+// single form's answer — the key is a within-scope selector and the scope
+// stays no-existence-oracle), so there is no partial delete to report. The
+// result is Unit all-or-nothing (ruling 2): no count — a count would be a
+// lie under all-or-nothing.
+//
+// The empty collection is the legal degenerate call: a live write scope
+// deletes nothing and answers Unit. A one-element list rides the same
+// machinery (the bulk form); the pre-arc single-key call (a bare Key, no
+// Keys, no Batch) stays byte-identical.
+func (s *dbForeignStore) BulkDeleteForKey(table string, sv ScopeValue, nowMillis int64, keys []*RowValue) bool {
+	if !sv.Write || scopeExpiredAt(sv, nowMillis) {
+		return false
+	}
+	if len(keys) == 0 {
+		return true
+	}
+	keyMaps := make([]map[string]dbproto.Value, len(keys))
+	for i, key := range keys {
+		w, err := rowToWire(key)
+		if err != nil {
+			s.setErr(err)
+			return false
+		}
+		keyMaps[i] = w
+	}
+	scope, ok := s.scopeWire(table, sv, nowMillis)
+	if !ok {
+		return false
+	}
+	batch := s.client.mintBatch()
+	chunks, err := chunkBulkKeys(table, batch, scope, keyMaps)
+	if err != nil {
+		s.setErr(err)
+		return false
+	}
+	frames := make([]dbproto.Request, 0, len(chunks))
+	for i, chunk := range chunks {
+		frames = append(frames, dbproto.Request{
+			Op:    dbproto.OpDeleteForKey,
+			Table: table,
+			Scope: scope,
+			Batch: batch,
+			Final: i == len(chunks)-1,
+			Keys:  chunk,
+		})
+	}
+	_, denied, err := s.client.callFrames(frames)
+	if err != nil {
+		s.setErr(err)
+		return false
+	}
+	if denied {
+		return false
+	}
+	return true
 }
 
 // scopeWire renders the request scope for the declared tier. Local emits the

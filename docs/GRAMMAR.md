@@ -3677,6 +3677,17 @@ evaluation semantics.
   parameter annotation's role. It is NEVER constructed from request data. A
   `--param` naming a Principal parameter is a loud refusal, so a route
   parameter can never become an identity.
+- **`--param` is a one-shot channel with an argv bound (the E2BIG
+  disposition).** Route parameter values ride argv, so a value is capped near
+  the OS's `MAX_ARG_STRLEN` ceiling (~128KB) — a larger payload fails `E2BIG`
+  before the program runs. That bound is the honest shape of a one-shot
+  parameter channel, and it is NOT widened: **records are data** — a big
+  record (a document, an ingest batch) belongs on the data plane, not on
+  route parameters. The answer for records above the bound is the db bulk
+  path: `db.upsert_for(p, [r1, r2, …])` and `db.delete_for_key(p, [k1, k2, …])`
+  take collections riding the chunked per-call transaction, whose per-frame
+  payload is bounded by the parent's measured 1 MiB chunking, not by argv
+  (the bulk keyed surface is pinned in `docs/agent/blocks/db.md`).
 
 **Dispatch accounting (D-DISPATCH).** `syntax.RouteEntries` is the one route
 derivation; `check.RouteLaw` and the interpreter's dispatch table both read it.

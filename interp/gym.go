@@ -903,9 +903,9 @@ func methodSignature(kind, method string) string {
 		// exactly that type; the table-bound surface refuses a keyless table
 		// at check. The read spells its principal like `row_for` (the family's
 		// read shape); the writes take the Write bit.
-		"db.upsert_for":     "upsert_for(p: Principal<R, Write>, row: Row) -> Result<Row, DbError>",
+		"db.upsert_for":     "upsert_for(p: Principal<R, Write>, row: Row | List<Row>) -> Result<Row | List<Row>, DbError>",
 		"db.row_for_key":    "row_for_key(p: Principal<R>, key) -> Result<Row, DbError>",
-		"db.delete_for_key": "delete_for_key(p: Principal<R, Write>, key) -> Result<Unit, DbError>",
+		"db.delete_for_key": "delete_for_key(p: Principal<R, Write>, key | List<key>) -> Result<Unit, DbError>",
 		"clock.now":         "now() -> Int",
 		"clock.iso":         "iso() -> String",
 		"time.now":          "now() -> Int",
@@ -1441,11 +1441,56 @@ func (c *gymCap) callDBInner(method string, args []Value, line, col int) (Value,
 		if err != nil {
 			return nil, err
 		}
+		sv := c.g.scopeFromPrincipal(p)
+		// The collections form (consumer-feedback arc I1, design-consumer-
+		// feedback §2 — R12): a List<Row> argument dispatches to the bulk
+		// keyed path — ONE call, chunked across the child's frames by
+		// measured size, all-or-nothing per call (ruling 2), each record's
+		// conflict resolution the child's existing native `ON CONFLICT`.
+		// A single RowValue stays the single-row path, byte-identical with
+		// the pre-arc wire.
+		if list, ok := args[1].(ListValue); ok {
+			rows := make([]*RowValue, 0, len(list))
+			for i, el := range list {
+				row, ok := el.(*RowValue)
+				if !ok {
+					return nil, belayerr.Runtime(line, col,
+						fmt.Sprintf("element %d of the list argument to `%s.%s` must be a Row, got %s", i, c.kind, method, TypeName(el)))
+				}
+				rows = append(rows, row)
+			}
+			// The list is ONE call into ONE table: the first record's Table
+			// tag resolves the selector exactly as the single-row path's
+			// does, and every tagged record must name the SAME table — a
+			// list spanning two tables is a refusal, never a guessed split.
+			sel := sv
+			if len(rows) > 0 && rows[0].Table != "" {
+				sel.Table = strings.ToLower(rows[0].Table)
+			}
+			table, terr := c.g.dbTableFor(sel, line, col)
+			if terr != nil {
+				return nil, terr
+			}
+			for _, row := range rows {
+				if row.Table != "" && strings.ToLower(row.Table) != table {
+					return nil, belayerr.Runtime(line, col,
+						fmt.Sprintf("`%s.%s` list spans tables: a record tagged %q sits beside records for %q — split the call per table", c.kind, method, row.Table, table))
+				}
+			}
+			updated, ok := c.g.db.BulkUpsertFor(table, sv, c.g.nowMillis(), rows)
+			if !ok {
+				return resultErrDb("denied"), nil
+			}
+			out := make(ListValue, len(updated))
+			for i := range updated {
+				out[i] = updated[i]
+			}
+			return resultOK(out), nil
+		}
 		row, ok := args[1].(*RowValue)
 		if !ok {
 			return nil, argTypeErr(c.kind, method, 1, args[1], "Row", line, col)
 		}
-		sv := c.g.scopeFromPrincipal(p)
 		sel := sv
 		if row.Table != "" {
 			sel.Table = strings.ToLower(row.Table)
@@ -1492,6 +1537,26 @@ func (c *gymCap) callDBInner(method string, args []Value, line, col int) (Value,
 					"the keyed verbs conflict on the table's natural key; a keyless table refuses them",
 					"the record-surface arc (design-record-surface §4.3): never a silent plain insert",
 				}...)
+		}
+		// The keyed delete's collections form (consumer-feedback arc I1,
+		// design-consumer-feedback §2 — R12, ruling 2): a List argument is
+		// the bulk keyed delete — ONE call, chunked across the child's
+		// frames, all-or-nothing, the result Unit with no count. A key that
+		// is absent or out-of-scope denies the WHOLE call (the single form's
+		// answer), so a denied delete never removes a row beside. A single
+		// key value stays the single-key path, byte-identical with the
+		// pre-arc wire.
+		if method == "delete_for_key" {
+			if list, ok := args[1].(ListValue); ok {
+				keys := make([]*RowValue, 0, len(list))
+				for _, el := range list {
+					keys = append(keys, &RowValue{Fields: map[string]Value{keyField: el}})
+				}
+				if !c.g.db.BulkDeleteForKey(table, sv, c.g.nowMillis(), keys) {
+					return resultErrDb("denied"), nil
+				}
+				return resultOK(UnitValue{}), nil
+			}
 		}
 		key := &RowValue{Fields: map[string]Value{keyField: args[1]}}
 		if method == "row_for_key" {
