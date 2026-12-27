@@ -768,19 +768,62 @@ Rules:
 
    | Collection | Membership | Combine | Canonical order |
    |---|---|---|---|
-   | `List<T>` | `len`, `get`, `first` | `concat(other)` | `sort()` (stable) |
+   | `List<T>` | `len`, `get`, `first` | `concat(other)` | `sort()`/`sort_desc()` (stable), `sort_by(f)`/`sort_by_desc(f)` (the keyed sorts), `tail(n)`/`slice(start, n)` (the windowing pair) |
    | `Map<K,V>` | `contains`, `get` | `merge(other)` | sorted key order |
    | `Set<T>` | `contains` | `union(other)` | sorted key order |
 
    `List.concat(other) -> List<T>` is immutable, left-then-right, O(1) fuel.
    `List.sort() -> List<T>` is a **STABLE** sort (equal elements keep positional
    order) over the Ordered domain — `Int`, `String`, `Bool`, `Decimal`
-   (the NT-1/EG-3 per-type comparisons compose). Record-element sorting
-   (`sort_by`) is a named future. `Map.merge(other)` is **right-wins**: for a
+   (the NT-1/EG-3 per-type comparisons compose). Map.merge(other) is **right-wins**: for a
    key in both maps, the argument's value wins, applied at the sorted position —
    the family duplicate rule, no new semantic fork. `Set.union(other)` inserts
    the right set's elements into a copy of the left; dedupe is natural and the
    result is sorted.
+
+   **The windowing family (consumer-feedback arc I4).** The consumer set lands
+   as four verbs, each stating its domain, beside `sort`:
+
+   - **`List<T>.sort_by(f) -> List<T>`** — the keyed sort. The projection `f`
+     is a **declared fn spelled by name**: `xs.sort_by(byKey)` where
+     `fn byKey(x: T) -> K` is a same-file fn taking ONE parameter (the element
+     flows into it — taint keeps its wrapper property) and returning the sort
+     key. First-class fn references are deferred (the dynamic-spawn refusal
+     records the same deferral), so the projection is a callee-name citation,
+     not a value; a generic fn or a route is refused, and the projection is
+     recorded in the resolved-call inventory (a contract-carrying projection's
+     per-element obligation is the fold design's question — §5.2's
+     design-consumer-feedback record — never claimed proven that was not).
+   - **The ORDER is the KEY's own ordering** — never a family-wide least
+     common denominator: `Int` numeric, `String` byte-lexicographic
+     (ISO-8601 dates order chronologically as byte strings), `Bool`
+     false<true, `Decimal` by value — the same Ordered domain `sort` states,
+     compared by the shared `keyCompare` path. Non-Ordered keys are `E_TYPE`
+     at check; a checker-bypassed key (the call-chain receiver spelling types
+     through the diagnostics-free peek) fails LOUDLY `E_RUNTIME` at run —
+     never a silent no-sort.
+   - **Descending is ONE SPELLING PER DIRECTION**: `List<T>.sort_desc()`
+     (the directly-Ordered mirror of `sort`) and `List<T>.sort_by_desc(f)`
+     (the keyed mirror). No boolean `direction` flag exists
+     (`sort(f, true)` does not name what it does). Both tiers are stable:
+     equal keys keep positional order.
+   - **`List<T>.tail(n) -> List<T>`** — the LAST `n` elements (the "latest N"
+     timeline). `n` clamps at the list length (an over-request is the whole
+     list, never an error) and the verb is total: a negative `n` is the empty
+     list.
+   - **`List<T>.slice(start: Int, n: Int) -> Result<List<T>, LookupError>`**
+     — the pagination window ([start, start+n)). An out-of-range `start`
+     (negative, or past the end — there is no window on an empty list) is the
+     EXPECTED failure `Result.err(LookupError.out_of_bounds)` (the
+     get/first M16 precedent: data-dependent lookup, not a crash); `n` clamps
+     at the remainder and a negative `n` is the empty window — only `start`
+     is refused.
+   - **`fold` is DESIGNED, NOT built** (the owner's ruling): the built-in
+     fold's proper design — a controlled recursion primitive with structural
+     termination (the list recursion IS the termination proof), fuel-metered
+     per element and orthogonal to the 256-depth user-recursion cap and to
+     the runloop — is recorded as `.redteam/design-consumer-feedback.md` §5.2,
+     the executed design; it lands the increment a consumer names it.
 
    **Why merge is right-wins (the researched rationale).** (1) *Ecosystem norm:*
    Python PEP 584's literal standard ("the last-seen value, that from the

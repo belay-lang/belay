@@ -147,6 +147,49 @@ var Methods = []Method{
 	{Recv: List, Name: "sort", Return: List + "<" + TmplElem + ">"},
 	{Recv: List, Name: "sum", Return: Int},
 
+	// The windowing family (consumer-feedback I4, design §5.1). `sort` orders
+	// the directly-Ordered element; `sort_desc` is the same sort, descending —
+	// ONE SPELLING PER DIRECTION, never a boolean `direction` flag (`sort(f,
+	// true)` does not name what it does). `sort_by`/`sort_by_desc` take a KEY
+	// PROJECTION: a declared fn spelled by name (`xs.sort_by(byKey)`) —
+	// first-class fn references are deferred (the dynamic-spawn refusal
+	// records the same deferral), so the projection is a name, not a value.
+	// The ORDER is the KEY'S OWN ordering (the runtime-pinned Ordered
+	// fragment `sort` and `keyCompare` already implement: Int numeric, String
+	// byte-lexicographic, Bool false<true, Decimal by value); every sort is
+	// stable (equal keys keep positional order). `tail`/`slice` are the
+	// pagination primitives: `tail(n)` is the LAST n elements and clamps at
+	// the list length (an over-request is the whole list, never an error);
+	// `slice(start, n)` is the [start, start+n) window — an out-of-range
+	// start is an EXPECTED failure (`Result.err(LookupError.out_of_bounds)`,
+	// the get/first M16 precedent: data-dependent lookup, not a crash), and
+	// n clamps at the remainder. `fold` is DESIGNED, NOT built here:
+	// design-consumer-feedback §5.2 is the executed-deferred design (a
+	// controlled recursion primitive — structural termination, fuel-metered,
+	// orthogonal to the runloop); it lands the increment a consumer names it.
+	{Recv: List, Name: "sort_desc", Return: List + "<" + TmplElem + ">", Ensures: []string{
+		"descending over the element's own ordering: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value",
+		"stable: equal elements keep their positional order",
+	}},
+	{Recv: List, Name: "sort_by", Params: []string{"T -> K"}, Return: List + "<" + TmplElem + ">", Ensures: []string{
+		"the projection is a declared fn spelled by name: `xs.sort_by(byKey)` (first-class fn references are deferred)",
+		"ascending over the KEY's own ordering: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value",
+		"stable: elements with equal keys keep their positional order",
+	}},
+	{Recv: List, Name: "sort_by_desc", Params: []string{"T -> K"}, Return: List + "<" + TmplElem + ">", Ensures: []string{
+		"the projection is a declared fn spelled by name (see sort_by)",
+		"descending over the key's own ordering — the mirror of sort_by",
+		"stable: elements with equal keys keep their positional order",
+	}},
+	{Recv: List, Name: "tail", Params: []string{Int}, Return: List + "<" + TmplElem + ">", Ensures: []string{
+		"the LAST n elements; n clamps at the list length (an over-request is the whole list, never an error)",
+		"total: a negative n is the empty list",
+	}},
+	{Recv: List, Name: "slice", Params: []string{Int, Int}, Return: ResultOf(List+"<"+TmplElem+">", LookupError), Ensures: []string{
+		"the [start, start+n) window; n clamps at the remainder",
+		"an out-of-range start (negative, or past the end — there is no window on an empty list) is `Result.err(LookupError.out_of_bounds)`: a data-dependent lookup, not a crash",
+	}},
+
 	// Map<K, V>, insertion-ordered. `set` returns a new map; `get` is a
 	// data-dependent lookup, so a missing key returns a Result err value
 	// (M16). keys/values preserve insertion order.
@@ -444,6 +487,15 @@ func paramName(m Method, i int) string {
 		return "index"
 	case m.Recv == List && m.Name == "push" && i == 0:
 		return "value"
+	case m.Recv == List && m.Name == "tail" && i == 0:
+		return "n"
+	case m.Recv == List && m.Name == "slice":
+		if i == 0 {
+			return "start"
+		}
+		return "n"
+	case m.Recv == List && (m.Name == "sort_by" || m.Name == "sort_by_desc") && i == 0:
+		return "f"
 	case m.Recv == Map && m.Name == "get" && i == 0:
 		return "key"
 	case m.Recv == Map && m.Name == "set" && i == 0:

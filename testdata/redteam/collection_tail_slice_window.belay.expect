@@ -1,0 +1,1 @@
+{"tool":"run","expect":"ok","stdout":"[4, 5]\n[1, 2, 3, 4, 5]\nResult.ok([2, 3])\nResult.err(LookupError.out_of_bounds)\nResult.ok([5])\n"}

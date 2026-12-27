@@ -196,3 +196,258 @@ func hintSet(errs belayerr.List) []string {
 	}
 	return out
 }
+
+// TestKeyedSortProjectionTyping pins the keyed sort's projection typing
+// (consumer-feedback I4, design §5.1 + OQ-3 — the FUNCTION projection, the
+// general form). The projection is a declared fn spelled by name (first-class
+// fn references are deferred): one parameter the element flows into, a return
+// in the sort's Ordered domain, stable ascending over the key's own ordering.
+// The chained spelling rides the same check; the empty list type-checks.
+func TestKeyedSortProjectionTyping(t *testing.T) {
+	ok := checkSource(t, `
+type P {
+  xs: List<Int>
+}
+
+fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn byLen(s: String) -> Int
+{
+  s.len()
+}
+
+fn bySign(x: Int) -> Bool
+{
+  x < 0
+}
+
+fn f(p: P, ws: List<String>, es: List<Int>) -> Bool
+{
+  let a = p.xs.sort_by(byKey)
+  let b = p.xs.sort_by_desc(byKey)
+  let c = ws.sort_by(byLen)
+  let d = es.sort_by(bySign)
+  let e = es.sort_by_desc(byKey)
+  0 < a.len() + b.len() + c.len() + d.len() + e.len()
+}
+`)
+	if len(ok.Errors) != 0 {
+		t.Fatalf("keyed sort typing: %v", ok.Errors)
+	}
+}
+
+// TestKeyedSortProjectionRefusals pins every projection refusal shape: a
+// non-Ordered key names the key's own ordering; a route, a generic fn, a
+// two-parameter fn, an expression, and an unknown name are each refused; the
+// element must flow into the projection's parameter (String does not become
+// Int); arity is exact.
+func TestKeyedSortProjectionRefusals(t *testing.T) {
+	cases := []struct {
+		name     string
+		src      string
+		wantText string
+	}{
+		{
+			name: "non-ordered key",
+			src: `
+type P {
+  x: Int
+}
+
+fn badKey(p: P) -> List<Int>
+{
+  [p.x]
+}
+
+fn f(ps: List<P>) -> List<P>
+{
+  ps.sort_by(badKey)
+}
+`,
+			wantText: "an Ordered sort key",
+		},
+		{
+			name: "route is not a projection",
+			src: `
+fn k(x: Int) -> Int
+{
+  x
+}
+
+route GET /r public
+{
+  1
+}
+
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by(r)
+}
+`,
+			wantText: "want `a declared fn`",
+		},
+		{
+			name: "generic fn is not a projection",
+			src: `
+fn gen<T>(x: T) -> T
+{
+  x
+}
+
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by(gen)
+}
+`,
+			wantText: "a non-generic projection",
+		},
+		{
+			name: "two-parameter fn",
+			src: `
+fn two(a: Int, b: Int) -> Int
+{
+  a
+}
+
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by(two)
+}
+`,
+			wantText: "1 parameter (the element)",
+		},
+		{
+			name: "expression argument",
+			src: `
+fn k(x: Int) -> Int
+{
+  x
+}
+
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by(k(1))
+}
+`,
+			wantText: "a bare declared fn name",
+		},
+		{
+			name: "unknown projection name",
+			src: `
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by(missing)
+}
+`,
+			wantText: "an unknown projection",
+		},
+		{
+			name: "element does not flow into the parameter",
+			src: `
+fn intKey(x: Int) -> Int
+{
+  x
+}
+
+fn f(ws: List<String>) -> List<String>
+{
+  ws.sort_by(intKey)
+}
+`,
+			wantText: "the projection receives the element",
+		},
+		{
+			name: "arity",
+			src: `
+fn k(x: Int) -> Int
+{
+  x
+}
+
+fn f(xs: List<Int>) -> List<Int>
+{
+  xs.sort_by()
+}
+`,
+			wantText: "signature: `List.sort_by(f: T -> K) -> List<Int>`",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			res := checkSource(t, tt.src)
+			if !hasCode(res.Errors, belayerr.EType) {
+				t.Fatalf("errors = %v, want E_TYPE", res.Errors)
+			}
+			if !strings.Contains(strings.Join(hintSet(res.Errors), "\n"), tt.wantText) {
+				t.Fatalf("hints = %v, want text %q", res.Errors[0].Hints, tt.wantText)
+			}
+		})
+	}
+}
+
+// TestDescendingSortSpelling pins the one-spelling-per-direction rule
+// (consumer-feedback I4, design §5.1): `sort_desc` is the descending mirror of
+// `sort` over the same Ordered domain, and no boolean `direction` flag exists
+// to shadow it — `sort(true)` is the arity refusal naming `sort`'s own
+// signature, because there is no flag parameter in the table.
+func TestDescendingSortSpelling(t *testing.T) {
+	ok := checkSource(t, `
+fn f(is: List<Int>, ws: List<String>) -> Bool
+{
+  let a = is.sort_desc()
+  let b = ws.sort_desc()
+  0 < a.len() + b.len()
+}
+`)
+	if len(ok.Errors) != 0 {
+		t.Fatalf("sort_desc typing: %v", ok.Errors)
+	}
+
+	// The no-flag rule: a direction argument has no parameter to land in.
+	flagged := checkSource(t, `
+fn f(is: List<Int>) -> List<Int>
+{
+  is.sort(true)
+}
+`)
+	if !hasCode(flagged.Errors, belayerr.EType) {
+		t.Fatalf("sort(true) errors = %v, want E_TYPE", flagged.Errors)
+	}
+	if !strings.Contains(strings.Join(hintSet(flagged.Errors), "\n"), "signature: `List.sort() -> List<Int>`") {
+		t.Fatalf("hints = %v, want sort's own signature", flagged.Errors)
+	}
+}
+
+// TestTailSliceSignatures pins the pagination primitives' static faces
+// (consumer-feedback I4, design §5.1): `tail` is total over Int (clamping, no
+// Result) and `slice` is the data-dependent window (the M16 Result face — an
+// out-of-range start is an expected failure, never a crash).
+func TestTailSliceSignatures(t *testing.T) {
+	ok := checkSource(t, `
+fn f(is: List<Int>, ws: List<String>) -> Bool
+{
+  let a: List<Int> = is.tail(2)
+  let b = is.tail(99)
+  let c: List<String> = ws.tail(0)
+  let d: Result<List<Int>, LookupError> = is.slice(1, 2)
+  let e = is.slice(99, 2)
+  0 < a.len() + b.len() + c.len() + d.len()
+}
+`)
+	if len(ok.Errors) != 0 {
+		t.Fatalf("tail/slice typing: %v", ok.Errors)
+	}
+
+	mistyped := checkSource(t, `
+fn f(is: List<Int>) -> Bool
+{
+  is.slice("a", "b").len() < 1
+}
+`)
+	if !hasCode(mistyped.Errors, belayerr.EType) {
+		t.Fatalf("slice(String, String) errors = %v, want E_TYPE", mistyped.Errors)
+	}
+}

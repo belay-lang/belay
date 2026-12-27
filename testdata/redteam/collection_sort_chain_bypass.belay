@@ -1,0 +1,24 @@
+module collection_sort_chain_bypass exposing ()
+
+# Consumer-feedback arc I4 — the honest limit, pinned as a counted verdict.
+# A call-chain receiver spelling (`ps.sort_by(badKey).len()`) types its
+# receiver through the checker's diagnostics-free peek, so a non-Ordered key
+# can reach the run door from a bypassed check. The runtime fails LOUDLY
+# (structured E_RUNTIME naming the key's own ordering) — never a silent
+# no-sort: cross-type keys would compare equal and preserve the input order,
+# which is exactly the fabricated answer the language refuses to give.
+
+type P {
+  x: Int
+}
+
+fn badKey(p: P) -> List<Int>
+{
+  [p.x]
+}
+
+fn main(out: PrintCapability) -> Int
+{
+  let ps: List<P> = [P(x: 2), P(x: 1)]
+  ps.sort_by(badKey).len()
+}

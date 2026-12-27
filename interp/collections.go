@@ -202,6 +202,65 @@ func (in *Interp) callCollection(recv Value, kind, method string, args []Value, 
 			copy(out, list)
 			sort.SliceStable(out, func(i, j int) bool { return keyCompare(out[i], out[j]) < 0 })
 			return out, nil
+		case "sort_desc":
+			// The descending mirror of `sort` (consumer-feedback I4): ONE
+			// spelling per direction, no boolean flag. Stable descending —
+			// the reversed comparison under SliceStable keeps equal elements
+			// in positional order.
+			out := make(ListValue, len(list))
+			copy(out, list)
+			sort.SliceStable(out, func(i, j int) bool { return keyCompare(out[i], out[j]) > 0 })
+			return out, nil
+		case "tail":
+			// The pagination primitive (consumer-feedback I4): the LAST n
+			// elements, clamping at the list length — an over-request is the
+			// whole list, never an error (the honest read of "give me the
+			// most recent N"). Total: a negative n is the empty list.
+			n, ok := args[0].(IntValue)
+			if !ok {
+				return nil, belayerr.Runtime(line, col,
+					"`tail` expects an Int count, got "+TypeName(args[0]),
+					"signature: `List.tail(n: Int) -> List<T>`")
+			}
+			k := int64(n)
+			if k < 0 {
+				k = 0
+			}
+			if k > int64(len(list)) {
+				k = int64(len(list))
+			}
+			out := make(ListValue, k)
+			copy(out, list[int64(len(list))-k:])
+			return out, nil
+		case "slice":
+			// The pagination window (consumer-feedback I4): the
+			// [start, start+n) slice. An out-of-range start is an EXPECTED
+			// failure — `Result.err(LookupError.out_of_bounds)`, the
+			// get/first M16 precedent (data-dependent lookup, not a crash).
+			// n clamps at the remainder (a negative n clamps to the empty
+			// window); only `start` is refused, never `n`.
+			start, okS := args[0].(IntValue)
+			count, okN := args[1].(IntValue)
+			if !okS || !okN {
+				return nil, belayerr.Runtime(line, col,
+					"`slice` expects Int arguments, got "+TypeName(args[0])+" and "+TypeName(args[1]),
+					"signature: `List.slice(start: Int, n: Int) -> Result<List<T>, LookupError>`")
+			}
+			s := int64(start)
+			if s < 0 || s >= int64(len(list)) {
+				return resultErr("out_of_bounds"), nil
+			}
+			k := int64(count)
+			if k < 0 {
+				k = 0
+			}
+			end := s + k
+			if end > int64(len(list)) {
+				end = int64(len(list))
+			}
+			out := make(ListValue, 0, end-s)
+			out = append(out, list[s:end]...)
+			return resultOK(out), nil
 		case "join":
 			// M17b: `List<String>.join(sep)`. The checker proved the element
 			// type; a runtime mismatch means the check was bypassed, so it is
@@ -408,6 +467,101 @@ func (in *Interp) callCollection(recv Value, kind, method string, args []Value, 
 	return nil, belayerr.Runtime(line, col,
 		"collection method `"+method+"` has no interpreter implementation",
 		"this is a compiler bug: the method table and the interpreter disagree")
+}
+
+// callSortBy applies the keyed sort (consumer-feedback I4, design §5.1 +
+// OQ-3). The projection is a declared fn RESOLVED BY NAME from the program —
+// the same same-file rule the checker enforces (`c.sigs`); a bare fn name is
+// not a value, so the argument is resolved here, BEFORE evalArgs, and the
+// ordinary collection path (which evaluates arguments as values) is bypassed.
+// The checker has already typed the call; reaching this function through the
+// dispatch seam means the projection name was spelled.
+//
+// Each element's projection is one `invoke` — one fuel tick per element (the
+// comprehension's per-entry precedent: metered, never depth-bound; projection
+// calls do not nest, so the 256-depth recursion cap stays a user-recursion
+// bound exactly as design §5.2 states for the fold). Keys are computed once
+// per element (decorate), the element indices sort stably by keyCompare —
+// the KEY'S OWN ordering: Int numeric, String byte-lexicographic — and the
+// original elements return in key order (undecorate), so ties keep
+// positional order in both directions.
+func (in *Interp) callSortBy(recv Value, method string, env *Env, argExprs []syntax.BodyExpr, line, col int) (Value, *belayerr.Err) {
+	list, ok := recv.(ListValue)
+	if !ok {
+		return nil, belayerr.Runtime(line, col,
+			"`"+method+"` sorts a List, got "+TypeName(recv))
+	}
+	if len(argExprs) != 1 {
+		return nil, belayerr.Runtime(line, col,
+			"`"+method+"` expects 1 argument(s), got "+strconv.Itoa(len(argExprs)), []string{
+				"signature: `List." + method + "(f: T -> K) -> List<T>`",
+				"the projection is a declared fn spelled by name",
+			}...)
+	}
+	sym, ok := argExprs[0].(*syntax.SymExpr)
+	if !ok || strings.Contains(sym.Name, ".") {
+		return nil, belayerr.Runtime(line, col,
+			"the `"+method+"` projection is a declared fn spelled by name", []string{
+				"`xs." + method + "(byKey)` where `fn byKey(x: T) -> K` is declared in the same file",
+				"first-class fn references are deferred, so a projection is a name, not a value",
+			}...)
+	}
+	fn, ok := in.prog.Fns[sym.Name]
+	if !ok {
+		return nil, belayerr.Runtime(line, col,
+			"no declared fn `"+sym.Name+"` to project with", []string{
+				"declare the projection in the same file: `fn " + sym.Name + "(x: T) -> K`",
+				"the projection takes the element and returns the sort key",
+			}...)
+	}
+	type keyed struct {
+		key  Value
+		elem Value
+	}
+	items := make([]keyed, len(list))
+	for i, elem := range list {
+		k, err := in.invoke(fn, []Value{elem}, line, col)
+		if err != nil {
+			return nil, err
+		}
+		items[i] = keyed{key: k, elem: elem}
+	}
+	// The Ordered-key guard (consumer-feedback I4): the checker proved the
+	// projection's return type, but a call-chain receiver spelling
+	// (`ps.sort_by(badKey).len()`) types its receiver through the
+	// diagnostics-free peek, so a checker-bypassed non-Ordered key can reach
+	// here. It fails LOUDLY, exactly as `sum` over non-Int elements does
+	// (TestCollectionCrashSet) — never a silent no-sort (cross-type keys
+	// would compare equal under keyCompare and preserve the input order).
+	for i := range items {
+		switch items[i].key.(type) {
+		case IntValue, StringValue, BoolValue, DecimalValue:
+		default:
+			return nil, belayerr.Runtime(line, col,
+				"`"+method+"` cannot order "+TypeName(items[i].key)+
+					" (the projection returned a non-Ordered key)", []string{
+					"the KEY's own ordering is the runtime-pinned Ordered fragment: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value",
+					"the projection must return an Ordered key: `fn byKey(x: T) -> K` where K is Ordered",
+				}...)
+		}
+	}
+	asc := method == "sort_by"
+	idx := make([]int, len(items))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		c := keyCompare(items[idx[a]].key, items[idx[b]].key)
+		if asc {
+			return c < 0
+		}
+		return c > 0
+	})
+	out := make(ListValue, len(items))
+	for i, j := range idx {
+		out[i] = items[j].elem
+	}
+	return out, nil
 }
 
 // mapKeyIndex returns the position of key in m, or -1. Keys are compared by

@@ -1,0 +1,19 @@
+module collection_tail_slice_window exposing ()
+
+# Consumer-feedback arc I4 (design §5.1) — the pagination primitives. `tail(n)`
+# is the LAST n elements and CLAMPS at the list length (an over-request is the
+# whole list, never an error; total — a negative n is the empty list).
+# `slice(start, n)` is the [start, start+n) window: an out-of-range start is
+# the EXPECTED failure `Result.err(LookupError.out_of_bounds)` (the get/first
+# M16 precedent — data-dependent lookup, not a crash), and n clamps at the
+# remainder.
+
+fn main(out: PrintCapability) -> Result<List<Int>, LookupError>
+{
+  let ys: List<Int> = [1, 2, 3, 4, 5]
+  let _ = out.print(ys.tail(2))
+  let _ = out.print(ys.tail(99))
+  let _ = out.print(ys.slice(1, 2))
+  let _ = out.print(ys.slice(9, 2))
+  ys.slice(4, 99)
+}

@@ -1682,6 +1682,14 @@ func (in *Interp) dispatch(recv Value, method string, env *Env, argExprs []synta
 	// Collections first (M15): List/Map are their own receivers. Only then do
 	// builtin scalar receivers (String/Int) apply.
 	if kind, ok := collectionReceiver(recv); ok {
+		// The keyed sorts (consumer-feedback I4): the projection is a declared
+		// fn spelled by name — a bare fn name is not a value, so the argument
+		// is resolved BEFORE evalArgs (evaluating it as a value would refuse
+		// with an unknown-symbol error). Every other collection verb takes
+		// value arguments and rides the ordinary path below.
+		if method == "sort_by" || method == "sort_by_desc" {
+			return in.callSortBy(recv, method, env, argExprs, line, col)
+		}
 		args, err := in.evalArgs(env, argExprs)
 		if err != nil {
 			return nil, err

@@ -1,0 +1,1 @@
+{"tool":"run","expect":"ok","stdout":"[3, 2, 1]\n[\"a\", \"d\", \"bb\", \"cc\"]\n"}

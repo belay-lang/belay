@@ -56,8 +56,13 @@ table across the checker, interpreter, and C backend.
 | `List.max` | `max() -> Result<$E, LookupError>` | - |
 | `List.min` | `min() -> Result<$E, LookupError>` | - |
 | `List.push` | `push($E) -> List<$E>` | - |
+| `List.slice` | `slice(Int, Int) -> Result<List<$E>, LookupError>` | the [start, start+n) window; n clamps at the remainder; an out-of-range start (negative, or past the end — there is no window on an empty list) is `Result.err(LookupError.out_of_bounds)`: a data-dependent lookup, not a crash |
 | `List.sort` | `sort() -> List<$E>` | - |
+| `List.sort_by` | `sort_by(T -> K) -> List<$E>` | the projection is a declared fn spelled by name: `xs.sort_by(byKey)` (first-class fn references are deferred); ascending over the KEY's own ordering: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value; stable: elements with equal keys keep their positional order |
+| `List.sort_by_desc` | `sort_by_desc(T -> K) -> List<$E>` | the projection is a declared fn spelled by name (see sort_by); descending over the key's own ordering — the mirror of sort_by; stable: elements with equal keys keep their positional order |
+| `List.sort_desc` | `sort_desc() -> List<$E>` | descending over the element's own ordering: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value; stable: equal elements keep their positional order |
 | `List.sum` | `sum() -> Int` | - |
+| `List.tail` | `tail(Int) -> List<$E>` | the LAST n elements; n clamps at the list length (an over-request is the whole list, never an error); total: a negative n is the empty list |
 
 ### `Map`
 

@@ -1,0 +1,26 @@
+module collection_sort_by_key exposing ()
+
+# Consumer-feedback arc I4 (design §5.1 + OQ-3) — the function projection:
+# `sort_by(f)` sorts ANY List<T> by a declared fn spelled by name (first-class
+# fn references are deferred). The ORDER is the KEY's own ordering — Int
+# numeric, String byte-lexicographic — ascending and stable (equal keys keep
+# positional order). Both pins ride one program: the Int-keyed sort and the
+# String-length keyed sort with ties.
+
+fn byNeg(x: Int) -> Int
+{
+  -x
+}
+
+fn byLen(s: String) -> Int
+{
+  s.len()
+}
+
+fn main(out: PrintCapability) -> List<String>
+{
+  let xs: List<Int> = [1, 2, 3]
+  let _ = out.print(xs.sort_by(byNeg))
+  let ws: List<String> = ["bb", "a", "cc", "d"]
+  ws.sort_by(byLen)
+}

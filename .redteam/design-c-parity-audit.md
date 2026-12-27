@@ -289,6 +289,19 @@ honestly rather than silently widened:
   and **the String `min`/`max`** (I3's Ordered domain) — named by the same
   design §9; they join this matrix with their own increments' landings and
   close when the C-parity arc reaches them, never as silent drift.
+- **The windowing collection verbs** (I4): `sort_by`, `sort_desc`,
+  `sort_by_desc`, `tail`, `slice` — **interpreter-only, honest refusal in C**.
+  The compiled tier's `bel_collection_call` mirrors `interp.callCollection`
+  and has no cases for the five verbs, so a compiled program using them
+  refuses loudly (the "no method" shape), never silently diverges. C gap:
+  **small** — `tail`/`slice` are pure slicing (a `bel_list_tail`/`bel_list_slice`
+  beside `bel_list_concat`); the descending sorts mirror `bel_list_sort` with
+  a reversed comparator; the keyed sorts need the one piece C cannot reuse
+  as-is — the projection is a declared fn applied per element, which is a
+  call-graph edge in the emitter's mono naming, not a runtime helper alone.
+  No value-model change. The runtime-pinned Ordered fragment (Int numeric,
+  String byte-lexicographic) is the same `keyCompare` domain both tiers
+  already share.
 
 ## Vault alignment
 

@@ -6,7 +6,7 @@ human-owned `.belay.expect` sidecar pinning its verdict — a single fixture is
 root `check.expect`/`run.expect`/`proof.expect` sidecar selects the door — so
 a verdict change is a hard failure, not a warning
 ([gates.md](../../docs/agent/blocks/gates.md)). The corpus is the verdict
-oracle: **186/186 pinned verdicts** as of 2026-12-26, and the count grows only
+oracle: **191/191 pinned verdicts** as of 2026-12-26, and the count grows only
 deliberately (the doc counts are pinned by `cmd/belay/corpus_count_pin_test.go`).
 
 ## The `{TMP}` placeholder
@@ -58,6 +58,7 @@ sidecar while the path the gate sees is absolute on every host.
 | `w3_*` | wave 3 | call/spawn requirement obligations, duplicate sinks and hidden mains (`E_COLLISION`), world reservation, law range gaps, migrations, GET safety |
 | `w40_*` | M40 doors-close | a `DbScope` is request-scoped authority, never record storage or spawn-passable (`E_SCOPE`) |
 | `max_by_string_*`/`min_max_string_*`/`agg_string_*` | the consumer-feedback arc (I3) | `max_by`/`min_by` (every spelling) fold the Ordered domain — the brief verb `db.max_by_for(p, .topic, .date)` IS "the latest date per topic", one call over ISO-8601 dates (byte-lexicographic = chronological), with the scalar `min_for`/`max_for` pair pinned beside it; the arithmetic pair refuses Strings (`E_AGG_TYPE` naming `Int` — summing strings is meaningless) and an Atom value field is outside every verb's domain (`E_AGG_TYPE` naming `Int or String`) — each verb states its domain, never the family's |
+| `collection_sort_by_key*`/`collection_sort_desc_*`/`collection_tail_slice_*`/`collection_sort_chain_bypass` | the consumer-feedback arc (I4) | the windowing family: `sort_by(f)` is the function projection (a declared fn spelled by name — first-class fn references are deferred) sorting any `List<T>` ascending over the KEY's own ordering (Int numeric, String byte-lexicographic, stable ties); `sort_desc`/`sort_by_desc` are the one-spelling-per-direction mirrors (no boolean flag); `tail(n)` clamps at the list length and is total, `slice(start, n)` is the [start, start+n) window with the M16 expected failure for an out-of-range start; a non-Ordered key is `E_TYPE` at check and the call-chain receiver bypass (the diagnostics-free peek) fails LOUDLY at run (`E_RUNTIME`) — never a silent no-sort |
 
 The positive-control project directories (`showcase/`, `report_stage/`,
 `apsis_spine/`, `attendance-hypothetical/`, `diet-tracker-hypothetical/`,

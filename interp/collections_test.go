@@ -186,3 +186,284 @@ func TestComprehensionFuel(t *testing.T) {
 		t.Fatalf("err = %v, want E_FUEL", r.err)
 	}
 }
+
+// TestWindowingVerbs pins the windowing family's runtime semantics
+// (consumer-feedback I4, design §5.1): the keyed sorts are stable ascending
+// over the KEY's own ordering (the projection is a declared fn applied once
+// per element); sort_desc/sort_by_desc are the one-spelling-per-direction
+// mirrors; tail clamps at the list length and is total (a negative n is the
+// empty list); slice is the [start, start+n) window with the M16 expected
+// failure for an out-of-range start and the remainder clamp on n.
+func TestWindowingVerbs(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "sort_by ascending over the key",
+			src: `fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.sort_by(byKey)
+}
+`,
+			want: "[3, 2, 1]",
+		},
+		{
+			name: "sort_by_desc the mirror",
+			src: `fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.sort_by_desc(byKey)
+}
+`,
+			want: "[1, 2, 3]",
+		},
+		{
+			name: "sort_by stable ties keep positional order",
+			src: `fn byLen(s: String) -> Int
+{
+  s.len()
+}
+
+fn main() -> List<String>
+{
+  let ws: List<String> = ["bb", "a", "cc", "d"]
+  ws.sort_by(byLen)
+}
+`,
+			want: `["a", "d", "bb", "cc"]`,
+		},
+		{
+			name: "sort_by String keys are byte-lexicographic",
+			src: `fn lower(s: String) -> String
+{
+  s.lower()
+}
+
+fn main() -> List<String>
+{
+  let ws: List<String> = ["b", "A", "c"]
+  ws.sort_by(lower)
+}
+`,
+			want: `["A", "b", "c"]`,
+		},
+		{
+			name: "sort_desc the descending spelling",
+			src: `fn main() -> List<String>
+{
+  let ws: List<String> = ["bb", "a", "ccc"]
+  ws.sort_desc()
+}
+`,
+			want: `["ccc", "bb", "a"]`,
+		},
+		{
+			name: "tail clamps at the length",
+			src: `fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3, 4, 5]
+  xs.tail(2)
+}
+`,
+			want: "[4, 5]",
+		},
+		{
+			name: "tail over-request is the whole list",
+			src: `fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.tail(99)
+}
+`,
+			want: "[1, 2, 3]",
+		},
+		{
+			name: "tail is total: a negative n is empty",
+			src: `fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.tail(-1)
+}
+`,
+			want: "[]",
+		},
+		{
+			name: "tail on an empty list",
+			src: `fn main() -> List<Int>
+{
+  let xs: List<Int> = []
+  xs.tail(3)
+}
+`,
+			want: "[]",
+		},
+		{
+			name: "slice window",
+			src: `fn main() -> Result<List<Int>, LookupError>
+{
+  let xs: List<Int> = [1, 2, 3, 4, 5]
+  xs.slice(1, 2)
+}
+`,
+			want: "Result.ok([2, 3])",
+		},
+		{
+			name: "slice start past the end is the expected failure",
+			src: `fn main() -> Result<List<Int>, LookupError>
+{
+  let xs: List<Int> = [1, 2, 3, 4, 5]
+  xs.slice(9, 2)
+}
+`,
+			want: "Result.err(LookupError.out_of_bounds)",
+		},
+		{
+			name: "slice negative start is the expected failure",
+			src: `fn main() -> Result<List<Int>, LookupError>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.slice(-1, 2)
+}
+`,
+			want: "Result.err(LookupError.out_of_bounds)",
+		},
+		{
+			name: "slice n clamps at the remainder",
+			src: `fn main() -> Result<List<Int>, LookupError>
+{
+  let xs: List<Int> = [1, 2, 3, 4, 5]
+  xs.slice(4, 99)
+}
+`,
+			want: "Result.ok([5])",
+		},
+		{
+			name: "slice empty window",
+			src: `fn main() -> Result<List<Int>, LookupError>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.slice(0, 0)
+}
+`,
+			want: "Result.ok([])",
+		},
+		{
+			name: "sort_by on an empty list applies no projection",
+			src: `fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = []
+  xs.sort_by(byKey)
+}
+`,
+			want: "[]",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runSource(t, tt.src, 1, Options{})
+			if r.err != nil {
+				t.Fatalf("run: %v", r.err)
+			}
+			if got := Render(r.val); got != tt.want {
+				t.Fatalf("value = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestKeyedSortProjectionRefusal keeps the runtime backstop honest: a
+// checker-bypassed projection (an expression, a dotted name, an undeclared
+// name) is a structured E_RUNTIME naming the by-name spelling, never a
+// fabricated value; and a checker-bypassed non-Ordered key (the call-chain
+// receiver spelling types through the diagnostics-free peek) fails LOUDLY —
+// never a silent no-sort.
+func TestKeyedSortProjectionRefusal(t *testing.T) {
+	r := runSource(t, `fn main() -> List<Int>
+{
+  let xs: List<Int> = [3, 1]
+  xs.sort_by(ghost)
+}
+`, 1, Options{})
+	if r.err == nil || r.err.Code != belayerr.ERuntime {
+		t.Fatalf("err = %v, want E_RUNTIME", r.err)
+	}
+	if !strings.Contains(r.err.Msg, "no declared fn `ghost`") {
+		t.Fatalf("message = %q, want the unknown-projection diagnostic", r.err.Msg)
+	}
+
+	badKey := runSource(t, `fn badKey(x: Int) -> List<Int>
+{
+  [x]
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = [3, 1]
+  xs.sort_by(badKey)
+}
+`, 1, Options{})
+	if badKey.err == nil || badKey.err.Code != belayerr.ERuntime {
+		t.Fatalf("err = %v, want E_RUNTIME", badKey.err)
+	}
+	if !strings.Contains(badKey.err.Msg, "cannot order List") {
+		t.Fatalf("message = %q, want the non-Ordered-key diagnostic", badKey.err.Msg)
+	}
+}
+
+// TestKeyedSortProjectionFuel pins per-element metering: each projection
+// application is one invoke (one fuel tick per element, the comprehension's
+// per-entry precedent), so a keyed sort over a list exhausts a tight budget
+// rather than running unbounded — metered, never depth-bound (the projection
+// calls do not nest, so the 256-depth recursion cap stays a user-recursion
+// bound).
+func TestKeyedSortProjectionFuel(t *testing.T) {
+	r := runSource(t, `fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.sort_by(byKey)
+}
+`, 1, Options{Fuel: 12})
+	if r.err == nil || r.err.Code != belayerr.EFuel {
+		t.Fatalf("err = %v, want E_FUEL", r.err)
+	}
+
+	// A generous budget completes: the metering is linear in the elements,
+	// not a depth question.
+	ok := runSource(t, `fn byKey(x: Int) -> Int
+{
+  -x
+}
+
+fn main() -> List<Int>
+{
+  let xs: List<Int> = [1, 2, 3]
+  xs.sort_by(byKey)
+}
+`, 1, Options{})
+	if ok.err != nil {
+		t.Fatalf("run: %v", ok.err)
+	}
+}

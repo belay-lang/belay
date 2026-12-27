@@ -1,0 +1,20 @@
+module collection_sort_desc_spelling exposing ()
+
+# Consumer-feedback arc I4 (design §5.1) — ONE SPELLING PER DIRECTION, no
+# boolean `direction` flag: `sort_desc` is the descending mirror of `sort`
+# over the directly-Ordered element, and `sort_by_desc(f)` is the keyed
+# sort's mirror (the same by-name projection, descending over the key's own
+# ordering). Both are stable.
+
+fn byNeg(x: Int) -> Int
+{
+  -x
+}
+
+fn main(out: PrintCapability) -> List<Int>
+{
+  let ws: List<String> = ["bb", "a", "ccc"]
+  let _ = out.print(ws.sort_desc())
+  let xs: List<Int> = [1, 2, 3]
+  xs.sort_by_desc(byNeg)
+}

@@ -4194,6 +4194,111 @@ func isSortableElement(t Type) bool {
 	return false
 }
 
+// checkSortProjection types the keyed sort's projection argument
+// (consumer-feedback I4, design §5.1 + OQ-3 — the FUNCTION projection, the
+// general form: it sorts any `List<T>`, not just rows). The projection is a
+// declared fn spelled by name — first-class fn references are deferred (the
+// dynamic-spawn refusal records the same deferral), so the projection is a
+// callee-name citation, not a value. The requirements:
+//
+//   - the argument is a BARE identifier resolving to a declared same-file fn
+//     (`c.sigs` — the same table a bare callee resolves through); a dotted
+//     name, an expression, or a route is refused;
+//   - the fn takes exactly ONE parameter, and the receiver's element type
+//     flows into it (the ordinary flow rule — a `Tainted` element keeps its
+//     wrapper property);
+//   - the fn's return type is in the sort's Ordered domain (the same
+//     `isSortableElement` set `sort` states), because the ORDER is the key's
+//     own ordering: Int numeric, String byte-lexicographic, Bool false<true,
+//     Decimal by value — never a family-wide least common denominator;
+//   - the fn is not generic (M20 type arguments are inferred at a call; a
+//     projection is applied implicitly, so there is no call to infer from);
+//   - the projection is RECORDED in `fs.Calls`, so the resolved-call
+//     inventory carries it. The honest limit: the per-element VC for a
+//     contract-carrying projection is NOT generated (callVCs binds the
+//     callee's parameters from an explicit call node's arguments, and the
+//     projection is applied implicitly), so a projection's `requires` is a
+//     recorded-but-undischarged shape — exactly the controlled-recursion
+//     question the fold design (§5.2) owns. Nothing is claimed proven that
+//     was not; the record is the audit trail, not a laundering seam.
+//
+// The sort is stable; equal keys keep positional order (the runtime's
+// SliceStable decorate-sort-undecorate).
+func (c *checker) checkSortProjection(fs *FunctionSummary, scope *Scope, x *syntax.CallBodyExpr, method string, recvType Type, m builtins.Method) Type {
+	elem, _ := recvType.ListElem()
+	sym, ok := x.Args[0].(*syntax.SymExpr)
+	if !ok || strings.Contains(sym.Name, ".") {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			"a projection expression", "a bare declared fn name", line, col)
+		e.Hints = append(e.Hints,
+			"the keyed sort takes a declared fn spelled by name: `xs."+method+"(byKey)`",
+			"declare it beside the sort: `fn byKey(x: T) -> K` (one parameter, an Ordered key)",
+			"first-class fn references are deferred, so a projection is a name, not a value")
+		c.add(e)
+		return Type{Text: m.Return}
+	}
+	sig, found := c.sigs[sym.Name]
+	if !found {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			"an unknown projection `"+sym.Name+"`", "a declared fn in this file", line, col)
+		e.Hints = append(e.Hints,
+			"declare the projection in the same file: `fn "+sym.Name+"(x: T) -> K`",
+			"the projection takes the element and returns the sort key",
+			"the projection resolves like a same-file callee: one file per run")
+		c.add(e)
+		return Type{Text: m.Return}
+	}
+	if sig.Kind != "fn" {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			"the "+sig.Kind+" `"+sym.Name+"`", "a declared fn", line, col)
+		e.Hints = append(e.Hints,
+			"a projection is an ordinary fn: `fn "+sym.Name+"(x: T) -> K`",
+			"routes and verbs are entry points, not projections")
+		c.add(e)
+		return Type{Text: m.Return}
+	}
+	if len(sig.TypeParams) > 0 {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			"the generic fn `"+sym.Name+"`", "a non-generic projection", line, col)
+		e.Hints = append(e.Hints,
+			"M20 type arguments are inferred at a call, and a projection is applied implicitly — there is no call to infer from",
+			"declare the projection with concrete types")
+		c.add(e)
+		return Type{Text: m.Return}
+	}
+	if len(sig.Params) != 1 {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			strconv.Itoa(len(sig.Params))+" parameter(s)", "1 parameter (the element)", line, col)
+		e.Hints = append(e.Hints,
+			"the projection receives the list's element: `fn "+sym.Name+"(x: T) -> K`")
+		c.add(e)
+		return Type{Text: m.Return}
+	}
+	if !elem.IsUnknown() && !sig.Params[0].IsUnknown() {
+		// The element flows INTO the projection's parameter (the ordinary
+		// flow rule — taint included: a `Tainted` element keeps its wrapper
+		// property, exactly as at a real call).
+		c.expectType(scope, method, x.Args[0], elem, sig.Params[0],
+			"signature: `List."+method+"(f: T -> K) -> List<T>` — the projection receives the element")
+	}
+	if !isSortableElement(sig.Return) {
+		line, col := exprPos(x.Args[0])
+		e := belayerr.TypeMismatch(line, col,
+			sig.Return.String(), "an Ordered sort key (Int, String, Bool, or Decimal)", line, col)
+		e.Hints = append(e.Hints,
+			"`"+method+"` sorts by the KEY's own ordering: Int numeric, String byte-lexicographic, Bool false<true, Decimal by value",
+			"the projection returns the key: `fn "+sym.Name+"(x: T) -> K` where K is Ordered")
+		c.add(e)
+	}
+	fs.Calls = append(fs.Calls, Call{Function: fs.Name, Callee: sym.Name, Line: sym.Line, Col: sym.Col})
+	return Type{Text: m.Return}
+}
+
 func (c *checker) checkBuiltinMethodOn(fs *FunctionSummary, scope *Scope, x *syntax.CallBodyExpr, callee, method string, recvType Type) (Type, bool) {
 	// The identity proof is sealed, so its only method surface is the read-only
 	// role reader: an authorization check must be able to name the role it was
@@ -4319,6 +4424,17 @@ func (c *checker) checkBuiltinMethodOn(fs *FunctionSummary, scope *Scope, x *syn
 		return Type{Text: m.Return}, true
 	}
 
+	// The keyed sorts (consumer-feedback I4, design §5.1 + OQ-3): the
+	// projection is typed BY NAME, not as a value — first-class fn references
+	// are deferred (the dynamic-spawn refusal records the same deferral), so
+	// `xs.sort_by(byKey)` cites a declared fn. The full projection check (one
+	// element parameter, an Ordered key, the fn cited into the resolved-call
+	// inventory) is checkSortProjection; the generic argument loop below
+	// would type the bare name as a value, so the keyed sorts return here.
+	if method == "sort_by" || method == "sort_by_desc" {
+		return c.checkSortProjection(fs, scope, x, method, recvType, m), true
+	}
+
 	// Collection-specific checks that the parametric table alone cannot
 	// express: sum aggregates Int elements, and a literal index against a
 	// list of statically known length is decided now (the division
@@ -4354,16 +4470,19 @@ func (c *checker) checkBuiltinMethodOn(fs *FunctionSummary, scope *Scope, x *syn
 					"map the elements to Int or String first")
 				c.add(e)
 			}
-		case "sort":
+		case "sort", "sort_desc":
 			// The family arc: sort orders the Ordered domain (Int/String/Bool/
-			// Decimal, composing the per-type comparisons). Record-element
-			// sorting (sort_by) is a named future.
+			// Decimal, composing the per-type comparisons). Consumer-feedback
+			// I4 adds the descending spelling (ONE spelling per direction, no
+			// boolean flag) and the keyed sorts: record-element sorting is
+			// `xs.sort_by(byKey)` — a declared projection fn whose key is in
+			// the same Ordered domain (checkSortProjection).
 			if !elem.IsUnknown() && !isSortableElement(elem) {
 				line, col := exprPos(x.Callee)
 				e := belayerr.TypeMismatch(line, col, "List<"+elem.String()+">", "List<Ordered>", line, col)
 				e.Hints = append(e.Hints,
-					"`sort()` orders Int, String, Bool, or Decimal elements",
-					"record-element sorting (`sort_by`) is a named future")
+					"`sort()`/`sort_desc()` order Int, String, Bool, or Decimal elements",
+					"record-element sorting is the keyed sort: `xs.sort_by(byKey)` (a declared projection fn)")
 				c.add(e)
 			}
 		case "first":
