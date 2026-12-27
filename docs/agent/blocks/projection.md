@@ -22,4 +22,8 @@ This block is the **public-flip** block: how this private development repo proje
 - **The vault copy is automated.** Phase 4 copies the commit-map into the vault at `$BELAY_VAULT/projects/belay/launch/` (default `~/Obsidian/Brain`), filename `commit-map-<date>.txt` derived from the map's own filename — fail-soft, so an absent/unwritable vault warns and the run continues. The vault copy is a vault write and is committed by the lane that runs the projection.
 - **The identity-audit workflow is red-today, by design.** It is the enforcement of the re-filter ruling in the private repo, and turns green only after the flip sequence completes.
 
+## Release recovery
+
+The tag semantics have **two modes**. MODE 1 — a *fresh* version: tag (`--tag vX.Y.Z`) and project; the release publishes new. MODE 2 — *adding to a prior release* (the same tag, after an orphan/cancelled release object): do **not** re-tag — the tag exists and is correct, and phase-6's force-replace would collide with the existing release object (create is deliberately idempotent-hostile: a release is a verdict, not a cache). The MODE-2 recovery recipe: (1) delete the **orphan release object only** (`gh release delete <tag> --yes` or the web Releases page — the tag stays); (2) re-run the **failed jobs** of the failed release run (Actions → the run → Re-run failed jobs) — the publish step re-executes: create succeeds (nothing to collide), the `--clobber` upload lands the artifacts, the release publishes fully. The force-replace is a MODE-1 tool; using it in MODE 2 is the mistake (the v0.1.6 instance, fixed by the recipe).
+
 **Maintained by:** the lane that lands work in this area updates this block in the same commit (the REFERENCES-drift-pin rule).
