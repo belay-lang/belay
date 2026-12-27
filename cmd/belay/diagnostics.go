@@ -119,7 +119,7 @@ var exitClasses = map[string]diagExit{
 	"E_PACK_LAW_SCOPE":                {class: "2"},
 	"E_WORLD_DECLARED_IN_PACK":        {class: "2"},
 	"E_SECRET_LEAK":                   {class: "2"},
-	"E_SECRET_MISSING":                {class: "4", note: "the run door refuses before any body executes, so the refusal is the run's first output"},
+	"E_SECRET_MISSING":                {class: "1", note: "an environment provisioning failure, not a stopped program: the unlock/DSN/db.key refusals exit 1 in the run door's pre-flight, and the interp-side secret door is mapped to 1 too (consumer-feedback I5's exit-class reconciliation) — the refusal is the run's first output either way"},
 	"E_SECRET_UNDECLARED":             {class: "2", note: "the checker refuses with 2; the runtime repeats the rule rather than trusting the front door (4)"},
 	"E_HEADER_INJECTION":              {class: "2"},
 }

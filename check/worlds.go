@@ -64,11 +64,16 @@ func (p *Project) checkWorldDecls() {
 			provided := closureUnion(c.Interfaces, p.Auth)
 			declared := closureUnion(decl.Interfaces, p.Auth)
 			if widened := notProvided(provided, declared); len(widened) > 0 {
+				// Consumer-feedback I5 ("names the repair"): the widen refusal
+				// used to state the rule without the repair — the hints now
+				// carry both repairs (declare the authority on the capability,
+				// or narrow this world's entry).
 				pf.Errors = append(pf.Errors, belayerr.WorldDefect(info.Line, info.Col,
 					"world `"+info.Name+"` widens capability `"+c.Name+"`",
 					"declared authority: "+joinOr(decl.Interfaces, "(none)"),
 					"widened interfaces: "+joinOr(widened, "(none)"),
-					"a world may only narrow a capability's declared interface set"))
+					"a world may only narrow a capability's declared interface set",
+					"declare the widened authority on the capability itself (`capability "+c.Name+": … "+strings.Join(widened, ", ")+"`) or drop it from this world's entry"))
 			}
 		}
 	}

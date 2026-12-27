@@ -2149,6 +2149,18 @@ func (p *parser) parseTypeAtom() *Type {
 		}
 		return typ
 	default:
+		// The nullable marker's prefix spelling (consumer-feedback I5's first
+		// counter-example): `?String` is not a type — the `?` TRAILS a type
+		// (`Secret<String>?` is legal on a rows-schema field). A generic
+		// "expected a type" taught nothing; the dedicated hint names the
+		// exact trailing spelling so the repair is one edit.
+		if t.Kind == TokQuestion {
+			p.fail(t, "expected a type",
+				"types are `Name`, `Name<Arg>`, or a union `A | B`",
+				"the nullable marker `?` trails a type: `Secret<String>?` is legal, `?Secret<String>` is not",
+				"found "+p.describeToken(t))
+			return nil
+		}
 		p.fail(t, "expected a type",
 			"types are `Name`, `Name<Arg>`, or a union `A | B`",
 			"found "+p.describeToken(t))

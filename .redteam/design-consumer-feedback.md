@@ -364,3 +364,122 @@ Estimate each increment by its *pin surface* (the fixtures + sidecars + generate
 
 ---
 
+## §12. I5 close — the diagnostics audit ("every E-code names the repair")
+
+**Executed 2026-12-26** against `main` @ the consumer-feedback line (post-I4, the I5 code fixes + tests + fixtures + doc regen landed in the same increment). Method per §6: every E-code in the registry (79; 148 constructors — the extraction `/tmp/opencode/diag-msgs.txt` regenerates from `docs/DIAGNOSTICS.md` via the `### `E_CODE`` / `#### `Ctor`` / `Message:` rows) read against the bar (§6's standard: fault-in-its-own-terms + the repair as a concrete action + the hints carrying it), with the builder, the hints, and the exit class verified in `errors/errors.go` and the call sites — **not** the generated doc alone (§12.2's fidelity note).
+
+### §12.1 The verdict table (79 codes)
+
+**PASS — 72 codes** (at the bar; the exemplar set the checker block's standard section cites):
+
+| Code | Basis (the repair the message+hints name) |
+| --- | --- |
+| `E_AGG_FIELD` | names verb + field + the declared `rows` schema; the next action is direct (declare the field or fix the name) |
+| `E_AGG_TYPE` | names verb + field + got; the hint names select-or-change, and I3 made the message name the verb's own domain ("each verb states its domain") |
+| `E_BUILD` | call sites name the door's honest limit + the run/serve/omit repairs verbatim (build.go's secrets/runloop/`--events` arms) |
+| `E_CLAIM` | names the required claim (`{typ}.{field}` requires `{claim}`) — the repair is satisfying it |
+| `E_COLLISION` | names kind + name; the hints name the rename / `use pack <alias>` spellings |
+| `E_COUNTEREXAMPLE` | names the violated claim + its law — the proof-work surface, advisory by design |
+| `E_DEADLOCK` | hints name the spawn-the-peer / buffered-channel repair |
+| `E_DEPLOYMENT` | names the tier + the declared tiers (`local, ci, shared`) + the missing-key repair |
+| `E_DISPATCH` | names the partition + the condition/arm rule the body must state |
+| `E_DRAIN_EXCEEDED` | names the bound + the drained count |
+| `E_ENGINE_UNDECLARED` | names the exact missing `engine:` clause |
+| `E_FOREIGN` | hints name the exact `.belay-audit` grant spellings (`trusted {name} hash <sha256>`) |
+| `E_FS_CONFINE` | hints name the declared roots + the path-resolution rules |
+| `E_FUEL` | names the budget; `LoopFuelReserve` names the tick arithmetic |
+| `E_GET_SAFETY` | names route + capability + type; hints name the read-only interface spelling and the non-GET repair (§12.2's fidelity note) |
+| `E_HAS_GUARD` | the bar-setter: names receiver, field, and the exact `when row.has(.field)` spelling |
+| `E_HEADER_INJECTION` | names the field + the offending byte; states the CR/LF constraint |
+| `E_HOLE` | by-design incomplete; "fill the hole" IS the repair (`RuntimeHole` names it) |
+| `E_IDENTITY_FORGE` | hints name the return-evidence repair verbatim (the seam rule spelled out) |
+| `E_INTERFACE` | hints name the `interface X { fn ... }` declare spelling + did-you-mean |
+| `E_ITER_NOT_COLLECTION` | names the fault; the repair is the direct inverse (iterate a collection) |
+| `E_KEY` | call sites name the declared tiers / the loader repair |
+| `E_LOOP_ESCAPE` | states the loop-shape rule the keyword breaks |
+| `E_LOOP_UNBOUNDED` | the hint carries the exact `at_most(100)` spelling |
+| `E_NAMED_ARG` | names the parameter the named argument must match |
+| `E_NO_CAP` | names required vs provided capability |
+| `E_NO_IDENTITY` | names the `public`/`public_write` spellings; the aggregate arm cites R3 + the Principal requirement |
+| `E_NO_MAIN` | names `--route` and the `fn main` shape |
+| `E_PACK_DUPLICATE` | names the two content hashes; the repair is deduping the closure |
+| `E_PACK_HASH_MISMATCH` | names the pack ref; the repair is re-fetch/verify |
+| `E_PACK_LAW_SCOPE` | names the law + callee + the declare-in-consumer-or-pack repair |
+| `E_PACK_MANIFEST` | the specialized arms name the manifest defect + its repair |
+| `E_PACK_MODULE_USE` | names the pack-alias citation form |
+| `E_PACK_NOTATION` | names the malformed `use` spelling |
+| `E_PACK_TRUSTFILE` | names the file; the repair is removing it from the pack tree |
+| `E_PACK_UNPINNED` | names the required-by parent |
+| `E_PACK_UNSIGNED` | names the signing requirement |
+| `E_PIN_ARM_UNCOVERED` | hint names "add events for the uncovered arms, then run `belay pin --update`" |
+| `E_PIN_ENSURES` | names the law + the final replayed state |
+| `E_PIN_MALFORMED` | hint names "add `pin \"<file>\"` to the runloop header" |
+| `E_POLICY` | hint names the exact line to add to `.belay-policy` |
+| `E_PRIVATE` | hints name the expose / qualify-with-module repairs |
+| `E_REGION_CONTAINER` | names the region shape the declaration breaks |
+| `E_REGION_DEAD` | names the dead-region rule |
+| `E_REGION_ESCAPE` | names the escape |
+| `E_REGION_FORGE` | names the forge |
+| `E_REGION_QUOTA` | names floor/ceiling/max-alloc + the request-less/1 KiB/split repairs verbatim |
+| `E_REPLAY_DIVERGENCE` | names the event index + variant; the repair is fix-then-`belay pin --update` |
+| `E_RESULT` | names the signature defect on the named fn/route |
+| `E_ROW_KEY` | names the key field + the problem |
+| `E_ROW_RESERVED` | states the whole reserved tenancy set |
+| `E_RUNLOOP_CAPABILITY_UNDECLARED` | hint names the exact `with <name>: <capability>` grant spelling |
+| `E_RUNLOOP_DUP` | hints name the add-matching-arm spelling + the declared variants |
+| `E_RUNLOOP_HANDLER` | names the handler defect |
+| `E_RUNLOOP_INVARIANT` | names loop + arm + event |
+| `E_RUNLOOP_RUNTIME` | names IT5-2 + the `belay check` interim |
+| `E_RUNLOOP_STATE_AUTHORITY` | names the path; the repair is storing state, not authority |
+| `E_RUNLOOP_STATE_TYPE` | names the state defect |
+| `E_RUNLOOP_UNMATCHED` | hints name the add-arm spelling + the declared variants |
+| `E_RUNLOOP_UNPINNED` | hint names the pin record |
+| `E_RUNLOOP_WILDCARD` | names the wildcard rule |
+| `E_RUNTIME` | `BoundExceeded` names the bound; the `{msg}` arms name the runtime fault in the value's terms; the class note separates door refusal from fault |
+| `E_SCOPE` | names the scope fault + its repair |
+| `E_SECRET_LEAK` | the bar-setter: names the sink position + the declared-conversion repair |
+| `E_SECRET_UNDECLARED` | did-you-mean over the world's declared names |
+| `E_SESSION` | names the session-state fault + the state the site requires |
+| `E_TAINT` | names got/want + the `trusted foreign … -> Validated` repair; the body/route arms name the taint-the-field repair |
+| `E_TYPE` | `TypeMismatch` names got/want; `NullableMarker` names the marker; `HasGuardValue` names the citation form; `CannotInferTypeArg` names the argument |
+| `E_UNKNOWN` | honest-decision surface, recorded exemption (§12.3): the verdict IS the content; the vacuity notes carry the workflow |
+| `E_UNKNOWN_TYPE` | hint names the `type X { ... }` / `enum X { ... }` declare spelling |
+| `E_VERDICT_DRIFT` | names both hashes + the re-review-and-re-record repair (human-owned by design) |
+| `E_WORLD_DECLARED_IN_PACK` | names the pack; the repair is moving the world to the consumer files |
+
+**WEAK, fixed in this increment — 5 codes** (the friction list's counter-examples a/b + the §9.5 runloop/widen shortfalls):
+
+| Code | The pre-fix WEAK | The fix (pinned) |
+| --- | --- | --- |
+| `E_PARSE` | (a) the prefix-`?` nullable was a generic "expected a type" — fault without repair | the dedicated hint names the exact trailing spelling (`syntax/parse.go`; `TestParsePrefixQuestionNullableHint`; fixture `nullable_prefix_q`) |
+| `E_UNMATCHED_WORD` | (b) a `secrets.NAME` citation under the base `demo` world wore the misleading unknown-symbol face | the dedicated `SecretsUnresolved` surface names the WORLD as the problem + the world-table repair (`errors/errors.go`, `check/project.go`, `check/check.go`; `TestSecretsUnresolvedWorldNamesTheWorld` + `TestSecretsUnresolvedPointsAtASecretingWorld`; fixture `secret_world_demo_refusal`) |
+| `E_RUNLOOP_INBOX` | the "not a declared enum" and the capacity message taught nothing | hints carry the `enum X { ... }` declare spelling and the `capacity 1024` row spelling (GRAMMAR §IT-5) |
+| `E_RUNLOOP_DRAIN` | the drain message taught nothing | hint carries the exact `drain at_most(16)` row spelling |
+| `E_WORLD` | the widen refusal stated the rule without the repair | hint carries both repairs (declare the widened authority on the capability, or drop it from the world's entry) |
+
+**FAIL, fixed in this increment — 1 code**:
+
+| Code | The pre-fix FAIL | The fix |
+| --- | --- | --- |
+| `E_SECRET_MISSING` | (c) the exit-class mismatch: the docs registry said 4, the run door exited 1 — the code named the wrong *consequence*, teaching a wrong reflex | reconciled to ONE class — 1 — everywhere it surfaces: the unlock/DSN/db.key pre-flight refusals and the interp-side secret door (`cmd/belay/run.go` `runtimeExitCode`, the registry note in `cmd/belay/diagnostics.go`, `TestRunUnlockPartialStoreNamesMissing` + `TestRunUnlockNoStoreFailsClosed` re-pinned to 1); the message's hint names the human repair (`belay secrets set` / `belay secrets init`) |
+
+**WEAK, recorded not fixed — 1 code** (§6's category (b), the reason stated):
+
+| Code | The reason it cannot name a repair |
+| --- | --- |
+| `E_CANON` | the grant-claim canonicalization arms ("grant claim has no capability", "no expires_at") fire on a payload the audited authcore mints itself — a malformed one is a fail-closed internal-invariant refusal, not a user-repairable surface; there is no user-facing spelling to name (the repair is regenerating the grant through the audited core) |
+
+**Counter-example (d)** — the child refusals pointing at `BELAY_DB_SEAL_KEY` — is not a distinct registry code: it is the message text of the db fault path (`internal/dbproto` `ErrorSecretFieldNoKey`, `internal/dbseal` `ErrFieldNoKey`). Fixed in this increment: the lead now names the human repair (`belay secrets init` to provision the db key) with the env name demoted to a technical note.
+
+**Counts: 72 PASS · 6 WEAK (5 fixed, 1 recorded) · 1 FAIL (fixed) — post-fix the registry is 78-at-the-bar + 1 recorded exemption.**
+
+### §12.2 The generator-fidelity note
+
+`GetSafety` is PASS **in code** — its builder carries the read-only-interface repair spelling and the non-GET repair as static hints — but the generated `docs/DIAGNOSTICS.md` row under-reports it: the generator renders each constructor's static message + baked-in hints, and a call-site-supplied conditional hint renders only as the `(caller-supplied hints)` placeholder. The audit therefore read `errors/errors.go` and the call sites, not the doc alone; the checker block's standard section states the same caveat for future audits.
+
+### §12.3 The standard's landing
+
+The "names the repair" rule is documented as the **rule for new codes** in `docs/agent/blocks/checker.md` (OQ-4's ruling: the checker block carries it — the E-code machinery already lives there). The section states the three components (fault-in-its-own-terms / the repair as a concrete action / the hints carrying it), cites the bar-setters (`E_HAS_GUARD`, `E_SECRET_LEAK`), works the four counter-examples as the negative exemplars, records the two accepted exemption shapes (honest-decision verdicts; machine-minted fail-closed canonicalization), and states the generator-fidelity caveat. The audit's PASS list above is the exemplar set. The generated surfaces regen'd in the same increment: `docs/DIAGNOSTICS.md` (diagnostics → REFERENCES → REPO-MAP), the corpus count pin (191→193), and the sitegen cards.
+
+---
+

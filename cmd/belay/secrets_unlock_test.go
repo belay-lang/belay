@@ -177,8 +177,12 @@ func TestRunUnlockPartialStoreNamesMissing(t *testing.T) {
 	countPrompt(t, "pw one")
 
 	code, _, stderr := runCLI(t, "", "run", "--world", "local", prog)
-	if code != 4 {
-		t.Fatalf("exit = %d, want 4 (a run-door refusal, stderr %q)", code, stderr)
+	// Consumer-feedback I5 (exit-class reconciliation): E_SECRET_MISSING is
+	// ONE class — 1 — everywhere it surfaces. A missing provisioned value is
+	// an environment provisioning failure (the unlock refusals already exit
+	// 1), not a stopped program, so the run-door refusal exits 1 too.
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1 (an environment provisioning refusal, stderr %q)", code, stderr)
 	}
 	if !strings.Contains(stderr, "E_SECRET_MISSING") {
 		t.Errorf("stderr = %q, want the E_SECRET_MISSING code", stderr)
@@ -227,8 +231,11 @@ func TestRunUnlockNoStoreFailsClosed(t *testing.T) {
 	calls := countPrompt(t, "")
 
 	code, _, stderr := runCLI(t, "", "run", "--world", "local", prog)
-	if code != 4 {
-		t.Fatalf("exit = %d, want 4 (fail-closed E_SECRET_MISSING, stderr %q)", code, stderr)
+	// Consumer-feedback I5 (exit-class reconciliation): fail-closed
+	// E_SECRET_MISSING exits 1 — an environment provisioning failure, the
+	// same class the unlock refusals carry — not 4 (a stopped program).
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1 (fail-closed E_SECRET_MISSING, stderr %q)", code, stderr)
 	}
 	if !strings.Contains(stderr, "E_SECRET_MISSING") {
 		t.Errorf("stderr = %q, want the E_SECRET_MISSING code", stderr)

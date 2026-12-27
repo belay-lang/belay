@@ -194,7 +194,7 @@ var (
 	// unreadable without the key — the same canary rule as ErrPlainMode —
 	// and the declare gate refuses a Secret field into exactly this posture,
 	// so the arm is the belt, not the gate.
-	ErrFieldNoKey = errors.New("the row carries an individually sealed Secret field but the foreign was started with no seal key; the field envelope is unreadable without " + EnvKey + ", and a keyless plaintext foreign never opens one")
+	ErrFieldNoKey = errors.New("the row carries an individually sealed Secret field but the foreign was started with no seal key; run `belay secrets init` to provision the db key (it rides the spawn env as " + EnvKey + ", the fields-only mode) — the field envelope is unreadable without the key, and a keyless plaintext foreign never opens one")
 
 	// ErrWrongKey: the AEAD open failed under a loaded key — a wrong key or
 	// a tampered/spliced row, blob or field envelope alike. The canary

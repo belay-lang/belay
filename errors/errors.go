@@ -539,10 +539,17 @@ const (
 	// construct time so the leak never reaches a build.
 	ESecretLeak Code = "E_SECRET_LEAK"
 
-	// ESecretMissing reports a world-declared secret with no provisioned value
-	// (SE-1). The declaration is a claim about the deployment: at check time
-	// every declared name must have a value the human provisioned, so a run
-	// never discovers mid-flight that a credential was never set.
+	// ESecretMissing reports a declared secret with no provisioned value
+	// (SE-1): a body-facing world secret, the db seal key, or the postgres
+	// DSN. The declaration is a claim about the deployment: a run never
+	// discovers mid-flight that a credential was never set — the doors
+	// refuse before any body executes, so the refusal is the run's first
+	// output. The refusal exits 1 (consumer-feedback I5's exit-class
+	// reconciliation): it is an environment provisioning failure — the
+	// unlock/DSN/db.key refusals already exit 1, and the run door maps the
+	// interpreter-side secret door's refusal to 1 too — not a stopped
+	// program. The hint names the human repair (`belay secrets set` /
+	// `belay secrets init`).
 	ESecretMissing Code = "E_SECRET_MISSING"
 
 	// ESecretUndeclared reports a secret name cited outside the world's
@@ -2850,6 +2857,25 @@ func SecretMissing(name string) *Err {
 			"ask the human to run `belay secrets set " + name + "`",
 			"or remove `" + name + "` from the world's secrets list if it is not needed",
 		})
+}
+
+// SecretsUnresolved builds the E_UNMATCHED_WORD refusal for a `secrets.NAME`
+// citation under a selected world that declares no secrets (SE-1, consumer-
+// feedback I5's second counter-example). The unknown-symbol surface was the
+// misleading face of this fault: the symbol is NOT the problem — the world
+// is. The message names the real problem (the checked world declares no
+// secrets, so the citation has nothing to resolve through) and the hints
+// carry the repair the world table supplies: declare the secret in the
+// world, or check/run in a world that declares it (`--world local`). The
+// hints arrive from the project door, which knows the world table; the
+// constructor carries the fixed resolution rule only.
+func SecretsUnresolved(line, col int, name string, hints ...string) *Err {
+	base := []string{
+		"a `secrets.NAME` citation resolves through the world's declared `secrets` list; the checked world declares none",
+	}
+	return newErr(EUnmatchedWord, line, col,
+		"`"+name+"` does not resolve: the checked world declares no secrets",
+		append(base, hints...))
 }
 
 // SecretUndeclared builds an E_SECRET_UNDECLARED diagnostic for a secret name

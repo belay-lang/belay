@@ -147,6 +147,16 @@ type CheckOptions struct {
 	// unknown-symbol behavior, so a standalone single-file check with no world
 	// context is unchanged.
 	Secrets map[string]bool
+	// SecretsUnresolved carries the repair hints for a `secrets.NAME` citation
+	// under a selected world that is real but declares NO secrets (SE-1,
+	// consumer-feedback I5). A nil/empty slice keeps the ordinary
+	// unknown-symbol behavior (a standalone check with no world context is
+	// unchanged); a populated slice switches the refusal to the dedicated
+	// surface naming the real problem — the world, not the symbol — with the
+	// repair the world table computed (declare the secret, or check/run in a
+	// world that declares it). The hints are computed in the project door,
+	// which owns the world table; the checker only owns the citation site.
+	SecretsUnresolved []string
 }
 
 // standaloneModuleContext builds the single-file module view used by inline
@@ -241,32 +251,33 @@ func CheckWithOptions(src []byte, f *syntax.File, opts CheckOptions) *Result {
 		verbParams = collectVerbParams(f.Decls)
 	}
 	c := &checker{
-		summary:       &Summary{},
-		foreigns:      foreigns,
-		foreignSigs:   fsigs,
-		sigs:          sigs,
-		partitions:    partitions,
-		types:         types,
-		auth:          auth,
-		roles:         roles,
-		scopes:        scopes,
-		roleScope:     buildRoleScope(scopes),
-		roleKind:      buildRoleKind(scopes),
-		rowsSchemas:   rowsSchemas,
-		loopInboxes:   loopInboxes,
-		bodySchemas:   bodySchemas,
-		rounding:      f.Rounding,
-		laws:          laws,
-		secrets:       opts.Secrets,
-		sourcePath:    opts.SourcePath,
-		pinFS:         opts.PinFS,
-		generatingPin: opts.GeneratingPin,
-		skipPin:       opts.SkipPin,
-		module:        mod,
-		verbParams:    verbParams,
-		bodies:        make(map[string]*syntax.Body),
-		fnParams:      make(map[string][]syntax.Param),
-		builtinClaims: make(map[string]bool),
+		summary:           &Summary{},
+		foreigns:          foreigns,
+		foreignSigs:       fsigs,
+		sigs:              sigs,
+		partitions:        partitions,
+		types:             types,
+		auth:              auth,
+		roles:             roles,
+		scopes:            scopes,
+		roleScope:         buildRoleScope(scopes),
+		roleKind:          buildRoleKind(scopes),
+		rowsSchemas:       rowsSchemas,
+		loopInboxes:       loopInboxes,
+		bodySchemas:       bodySchemas,
+		rounding:          f.Rounding,
+		laws:              laws,
+		secrets:           opts.Secrets,
+		secretsUnresolved: opts.SecretsUnresolved,
+		sourcePath:        opts.SourcePath,
+		pinFS:             opts.PinFS,
+		generatingPin:     opts.GeneratingPin,
+		skipPin:           opts.SkipPin,
+		module:            mod,
+		verbParams:        verbParams,
+		bodies:            make(map[string]*syntax.Body),
+		fnParams:          make(map[string][]syntax.Param),
+		builtinClaims:     make(map[string]bool),
 		// M22 audited-foreigns gate: nil grants nothing (the safe default).
 		auditedForeigns:       opts.AuditedForeigns,
 		allowUnauditedTrusted: opts.AllowUnauditedTrusted,
@@ -511,6 +522,11 @@ type checker struct {
 	// namespace: an unresolved `secrets` citation keeps the ordinary
 	// unknown-symbol diagnostic, so a standalone check is unchanged.
 	secrets map[string]bool
+	// secretsUnresolved carries the repair hints for a `secrets.NAME` citation
+	// under a real selected world that declares no secrets (SE-1, I5). Empty
+	// keeps the ordinary unknown-symbol fall-through; populated, the citation
+	// refuses with the dedicated world-problem surface (SecretsUnresolved).
+	secretsUnresolved []string
 	// sourcePath, pinFS, and generatingPin are the pin-record resolution seam
 	// (TP-1). The default reads the sidecar beside SourcePath; PinFS is the
 	// in-memory check/test provision; generatingPin skips the record rows for
@@ -2455,6 +2471,18 @@ func (c *checker) checkSym(scope *Scope, x *syntax.SymExpr, expected Type) Type 
 			// only ever a dotted citation of one declared secret, so citing it
 			// alone is the dedicated refusal too, not an unknown symbol.
 			c.add(belayerr.SecretUndeclared(x.Line, x.Col, x.Name, c.secretNames()))
+			return UnknownType()
+		}
+		if head == "secrets" && len(c.secretsUnresolved) > 0 {
+			// SE-1, consumer-feedback I5: a world-owned citation under a real
+			// world that declares no secrets. The symbol is not the problem —
+			// the world is: the refusal names the real problem and the hints
+			// carry the world-table repair (declare the secret, or check/run
+			// in the world that declares it), never the misleading
+			// unknown-symbol shape. A dotted `secrets.NAME` reaches this arm
+			// through the same fall-through (the module branch above only
+			// handles a populated set), so both spellings are covered.
+			c.add(belayerr.SecretsUnresolved(x.Line, x.Col, x.Name, c.secretsUnresolved...))
 			return UnknownType()
 		}
 		c.add(belayerr.UnmatchedSymbol(x.Line, x.Col, head, scope.Names()))

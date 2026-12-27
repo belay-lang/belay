@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,6 +22,23 @@ import (
 	tel "github.com/belay-lang/belay/telemetry"
 	"github.com/belay-lang/belay/tracepin"
 )
+
+// runtimeExitCode maps an interpreter-side refusal to the run door's exit
+// class (consumer-feedback I5's exit-class reconciliation). The driver's
+// class for a program that stopped at run time is 4 — but an
+// E_SECRET_MISSING refusal is an environment provisioning failure, not a
+// stopped program: the store-side refusals (unlock, DSN, db.key) already exit
+// 1 in this door's pre-flight, and this is the same fault surfacing through
+// the interp door. Reconciled to ONE class — 1 — so the documented exit
+// class (the registry in cmd/belay/diagnostics.go) and the doors agree; the
+// hint names the human repair either way.
+func runtimeExitCode(err error) int {
+	var be *belayerr.Err
+	if errors.As(err, &be) && be.Code == belayerr.ESecretMissing {
+		return 1
+	}
+	return 4
+}
 
 // paramFlag collects repeatable `--param name=value` route parameters. A
 // duplicate name is refused: route binding is by name, so a repeat is a typo,
@@ -706,7 +724,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int)
 			fuelExhausted = true
 		}
 		writeDiagnostics(stderr, runErr)
-		return 4
+		return runtimeExitCode(runErr)
 	}
 	if _, err := fmt.Fprintln(stdout, interp.Render(value)); err != nil {
 		fmt.Fprintf(stderr, "belay run: write stdout: %v\n", err)
@@ -795,7 +813,7 @@ func runRunloopTrace(in *interp.Interp, prog *interp.Program, baseDir, eventsPat
 			fuelExhausted = true
 		}
 		writeDiagnostics(stderr, rerr)
-		return 4, fuelExhausted
+		return runtimeExitCode(rerr), fuelExhausted
 	}
 	for _, line := range renderRunloopOutcome(rl.Name, outcome) {
 		if _, werr := fmt.Fprintln(stdout, line); werr != nil {
@@ -866,7 +884,7 @@ func dispatchRunRoute(in *interp.Interp, prog *interp.Program, routeMethod, rout
 			fuelExhausted = true
 		}
 		writeDiagnostics(stderr, rerr)
-		return 4, fuelExhausted
+		return runtimeExitCode(rerr), fuelExhausted
 	}
 	resp := interp.MapRouteResponse(value)
 	switch resp.Status {

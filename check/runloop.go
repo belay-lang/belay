@@ -23,8 +23,13 @@ func (c *checker) checkRunloop(x *syntax.RunloopDecl) {
 	inboxText := renderType(inboxT)
 	ti, ok := c.types[typeHead(inboxText)]
 	if !ok || ti.Kind != "enum" {
+		// Consumer-feedback I5 ("names the repair"): the bare "not a declared
+		// enum" message taught nothing — the hints carry the exact repair per
+		// GRAMMAR §IT-5's runloop form (`on inbox(Msg)` binds a declared enum).
 		c.add(belayerr.RunloopInbox(x.Line, x.Col,
-			fmt.Sprintf("runloop `%s` inbox `%s` is not a declared enum", x.Name, inboxText)))
+			fmt.Sprintf("runloop `%s` inbox `%s` is not a declared enum", x.Name, inboxText),
+			"an event payload type is a declared `enum`: `enum "+inboxText+" { ... }` above the runloop",
+			"the `on inbox(Msg)` row binds the enum's variants as the loop's admitted vocabulary"))
 		return
 	}
 	// R1: every inbox payload field must be a declared enum or a wire-bindable
@@ -33,11 +38,13 @@ func (c *checker) checkRunloop(x *syntax.RunloopDecl) {
 	c.checkEventPayloadTypes(x, inboxText, ti)
 	if x.Capacity <= 0 {
 		c.add(belayerr.RunloopInbox(x.Line, x.Col,
-			fmt.Sprintf("runloop `%s` capacity must be a positive Int (got %d)", x.Name, x.Capacity)))
+			fmt.Sprintf("runloop `%s` capacity must be a positive Int (got %d)", x.Name, x.Capacity),
+			"the row's spelling is `capacity 1024` — a positive Int literal (GRAMMAR §IT-5)"))
 	}
 	if x.Drain <= 0 {
 		c.add(belayerr.RunloopDrain(x.Line, x.Col,
-			fmt.Sprintf("runloop `%s` drain at_most must be a positive Int (got %d)", x.Name, x.Drain)))
+			fmt.Sprintf("runloop `%s` drain at_most must be a positive Int (got %d)", x.Name, x.Drain),
+			"the row's spelling is `drain at_most(16)` — a positive Int literal (GRAMMAR §IT-5)"))
 	}
 	// --- state row ---
 	stateT := c.typeFromSyntax(x.State)

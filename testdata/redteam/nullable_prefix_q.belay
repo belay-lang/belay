@@ -1,0 +1,11 @@
+module nullable_prefix_q exposing ()
+
+# Consumer-feedback I5 (a): the nullable marker's PREFIX spelling. The `?`
+# TRAILS a type — `Secret<String>?` is legal on a rows-schema field
+# (record-surface I4) — and a prefix `?Secret<...>` is not a type. The generic
+# "expected a type" taught nothing; the dedicated hint names the exact
+# trailing spelling so the repair is one edit.
+
+fn f() -> ?String {
+  "hello"
+}

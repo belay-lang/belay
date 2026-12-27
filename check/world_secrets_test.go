@@ -215,3 +215,55 @@ fn main() -> Secret<String> {
 		t.Errorf("message = %q, want it to name the cited secret", misses[0].Msg)
 	}
 }
+
+// TestSecretsUnresolvedWorldNamesTheWorld pins consumer-feedback I5's second
+// counter-example: a `secrets.NAME` citation under a REAL selected world that
+// declares no secrets (`demo`, the base default) is a world-selection problem,
+// not an unknown symbol. The refusal is the dedicated E_UNMATCHED_WORD surface
+// naming the world as the problem, and the hints carry the world-table repair
+// the project door computed — never the misleading unknown-symbol shape.
+func TestSecretsUnresolvedWorldNamesTheWorld(t *testing.T) {
+	p := worldProject("demo", `
+fn main() -> Secret<String> {
+  secrets.stripe_api_key
+}
+`)
+	unmatched := errorsWithCode(p.AllErrors(), belayerr.EUnmatchedWord)
+	if len(unmatched) != 1 {
+		t.Fatalf("E_UNMATCHED_WORD count = %d, want 1; errors: %v", len(unmatched), p.AllErrors())
+	}
+	e := unmatched[0]
+	if !strings.Contains(e.Msg, "declares no secrets") {
+		t.Errorf("message = %q, want it to name the world as the problem", e.Msg)
+	}
+	if !strings.Contains(e.Msg, "stripe_api_key") {
+		t.Errorf("message = %q, want it to name the cited symbol", e.Msg)
+	}
+	hints := strings.Join(e.Hints, "\n")
+	if !strings.Contains(hints, "declare the secret in the world you check or run") {
+		t.Errorf("hints %q, want the declare-the-secret repair", hints)
+	}
+}
+
+// TestSecretsUnresolvedPointsAtASecretingWorld pins the world-table hint: when
+// some OTHER declared world carries secrets, the refusal names it with its
+// declared names and the exact `--world` repair — the citation has somewhere
+// to go, and the message says where.
+func TestSecretsUnresolvedPointsAtASecretingWorld(t *testing.T) {
+	p := worldProject("demo", secretsWorld+`
+fn main() -> Secret<String> {
+  secrets.stripe_api_key
+}
+`)
+	unmatched := errorsWithCode(p.AllErrors(), belayerr.EUnmatchedWord)
+	if len(unmatched) != 1 {
+		t.Fatalf("E_UNMATCHED_WORD count = %d, want 1; errors: %v", len(unmatched), p.AllErrors())
+	}
+	hints := strings.Join(unmatched[0].Hints, "\n")
+	if !strings.Contains(hints, "`--world local`") {
+		t.Errorf("hints %q, want the `--world local` repair", hints)
+	}
+	if !strings.Contains(hints, "stripe_api_key, session_key") {
+		t.Errorf("hints %q, want the target world's declared names", hints)
+	}
+}

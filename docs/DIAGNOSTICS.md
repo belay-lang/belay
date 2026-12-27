@@ -18,7 +18,7 @@ run time (a stopped program is not a wrong program). Door-dependent codes
 carry the split in their row.
 
 - Diagnostic codes: **79**
-- Constructors: **147**
+- Constructors: **148**
 
 ## Index
 
@@ -92,14 +92,14 @@ carry the split in their row.
 | `E_RUNTIME` | 2 (a door's own refusal (an unmapped trace shape, a second runloop) is 2; a fault while the program executes is 4) | `BoundExceeded`, `Runtime` |
 | `E_SCOPE` | 2 | `Scope` |
 | `E_SECRET_LEAK` | 2 | `SecretLeak` |
-| `E_SECRET_MISSING` | 4 (the run door refuses before any body executes, so the refusal is the run's first output) | `SecretMissing` |
+| `E_SECRET_MISSING` | 1 (an environment provisioning failure, not a stopped program: the unlock/DSN/db.key refusals exit 1 in the run door's pre-flight, and the interp-side secret door is mapped to 1 too (consumer-feedback I5's exit-class reconciliation) — the refusal is the run's first output either way) | `SecretMissing` |
 | `E_SECRET_UNDECLARED` | 2 (the checker refuses with 2; the runtime repeats the rule rather than trusting the front door (4)) | `SecretUndeclared` |
 | `E_SESSION` | 2 | `SessionErr` |
 | `E_TAINT` | 2 | `BodyFieldTaint`, `RouteParamTaint`, `TaintedFlow` |
 | `E_TYPE` | 2 | `BodyFieldType`, `BoundUnsatisfied`, `CannotInferTypeArg`, `Construction`, `EnumFieldAccess`, `HasGuardValue`, `IdentityType`, `IntervalZeroDivisor`, `KeyedVerbNeedsKey`, `MethodForm`, `NullableMarker`, `TypeMismatch`, `UnexecutableCondition` |
 | `E_UNKNOWN` | 3 | `Unknown`, `UnknownOpaque` |
 | `E_UNKNOWN_TYPE` | 2 | `UnknownTypeName` |
-| `E_UNMATCHED_WORD` | 2 | `NonExposableExpose`, `UnimportedModule`, `UnknownExpose`, `UnknownModule`, `UnknownModuleItem`, `UnknownPackItem`, `UnmatchedSymbol`, `UnmatchedWord` |
+| `E_UNMATCHED_WORD` | 2 | `NonExposableExpose`, `SecretsUnresolved`, `UnimportedModule`, `UnknownExpose`, `UnknownModule`, `UnknownModuleItem`, `UnknownPackItem`, `UnmatchedSymbol`, `UnmatchedWord` |
 | `E_VERDICT_DRIFT` | 2 | `VerdictDrift` |
 | `E_WORLD` | 2 | `WorldDefect`, `WorldMissingCapability` |
 | `E_WORLD_DECLARED_IN_PACK` | 2 | `WorldDeclaredInPack` |
@@ -2047,12 +2047,19 @@ Hints:
 
 ### `E_SECRET_MISSING`
 
-ESecretMissing reports a world-declared secret with no provisioned value
-(SE-1). The declaration is a claim about the deployment: at check time
-every declared name must have a value the human provisioned, so a run
-never discovers mid-flight that a credential was never set.
+ESecretMissing reports a declared secret with no provisioned value
+(SE-1): a body-facing world secret, the db seal key, or the postgres
+DSN. The declaration is a claim about the deployment: a run never
+discovers mid-flight that a credential was never set — the doors
+refuse before any body executes, so the refusal is the run's first
+output. The refusal exits 1 (consumer-feedback I5's exit-class
+reconciliation): it is an environment provisioning failure — the
+unlock/DSN/db.key refusals already exit 1, and the run door maps the
+interpreter-side secret door's refusal to 1 too — not a stopped
+program. The hint names the human repair (`belay secrets set` /
+`belay secrets init`).
 
-Exit class: 4 (the run door refuses before any body executes, so the refusal is the run's first output)
+Exit class: 1 (an environment provisioning failure, not a stopped program: the unlock/DSN/db.key refusals exit 1 in the run door's pre-flight, and the interp-side secret door is mapped to 1 too (consumer-feedback I5's exit-class reconciliation) — the refusal is the run's first output either way)
 
 Emitters:
 
@@ -2366,6 +2373,15 @@ Hints:
 
 - {why}
 - remove `{item}` from the expose list
+
+#### `SecretsUnresolved`
+
+Message: `{name}` does not resolve: the checked world declares no secrets
+
+Hints:
+
+- a `secrets.NAME` citation resolves through the world's declared `secrets` list; the checked world declares none
+- (caller-supplied hints)
 
 #### `UnimportedModule`
 

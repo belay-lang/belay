@@ -9,7 +9,7 @@ specification, and it is never hand-edited: change the source and run
 `go run ./cmd/belay refs`.
 
 - Distinct citation tokens: **151**
-- Citations: **3526** occurrences (Go comments and docs)
+- Citations: **3527** occurrences (Go comments and docs)
 - Resolved in-repo: **100** tokens
 - Defined outside the repository by design: **51** tokens
 
@@ -26,7 +26,7 @@ specification, and it is never hand-edited: change the source and run
 | Auth pack (AP) | 4 | 61 | 4 |
 | Scaffolder (SC) | 1 | 4 | 0 |
 | Map record keys (RK) | 1 | 11 | 1 |
-| Iteration arc (IT) | 5 | 170 | 5 |
+| Iteration arc (IT) | 5 | 171 | 5 |
 | Multi-file project (MF) | 4 | 48 | 4 |
 | Deployment transport (RUN) | 5 | 135 | 4 |
 | Trace pins (TP) | 3 | 35 | 1 |
@@ -34,7 +34,7 @@ specification, and it is never hand-edited: change the source and run
 | C backend and memory (C) | 3 | 42 | 2 |
 | Auth findings (F) | 9 | 33 | 1 |
 | Design decisions (D) | 24 | 137 | 0 |
-| **Total** | **151** | **3526** | **100** |
+| **Total** | **151** | **3527** | **100** |
 
 ## Index
 
@@ -49,7 +49,7 @@ In-repo: [docs/GRAMMAR.md § Design rules (the distilled book)](GRAMMAR.md#desig
 
 Cited at:
 
-- `check/check.go`: 1141
+- `check/check.go`: 1157
 - `docs/GRAMMAR.md`: 1796, 6000, 6362
 - `docs/HISTORY.md`: 3768
 - `docs/RULES.md`: 5, 13
@@ -117,7 +117,7 @@ Cited at:
 - `backend/loop_test.go`: 161, 200
 - `backend/region_element_test.go`: 12
 - `check/arena_test.go`: 107, 124
-- `check/check.go`: 987, 1330, 3621
+- `check/check.go`: 1003, 1346, 3649
 - `check/defaults.go`: 75
 - `check/region.go`: 209
 - `cmd/belay/p7_b4a_test.go`: 16
@@ -140,7 +140,7 @@ Cited at:
 
 - `backend/emit_test.go`: 803, 856
 - `check/admission_test.go`: 409, 448, 536, 595, 624
-- `check/check.go`: 2404, 2505
+- `check/check.go`: 2420, 2533
 - `cmd/belay/packs.go`: 80
 - `cmd/belay/packs_test.go`: 646, 693
 - `construct/construct_test.go`: 18, 51, 74, 140, 384
@@ -148,7 +148,7 @@ Cited at:
 - `construct/packlaw_scope_test.go`: 12
 - `construct/program.go`: 292, 550
 - `docs/DIAGNOSTICS.md`: 1208
-- `errors/errors.go`: 513, 1651, 1671, 1684, 1854, 1872
+- `errors/errors.go`: 513, 1658, 1678, 1691, 1861, 1879
 - `pack/pack.go`: 152
 - `pack/pack_test.go`: 466
 - `pack/resolve.go`: 113, 230
@@ -164,8 +164,8 @@ Cited at:
 - `backend/asan_minmax_test.go`: 3
 - `backend/runloop.go`: 510, 527
 - `check/inrange_order_test.go`: 12
-- `check/project.go`: 1050
-- `check/runloop.go`: 276
+- `check/project.go`: 1095
+- `check/runloop.go`: 283
 - `check/runlooplaw.go`: 163
 - `cmd/belay/pin.go`: 217
 - `cmd/belay/pin_build_test.go`: 216
@@ -219,7 +219,7 @@ Cited at:
 - `authcore/evidence.go`: 43
 - `check/interfaces_test.go`: 497
 - `check/m34_test.go`: 9
-- `check/project.go`: 1276, 1408
+- `check/project.go`: 1321, 1453
 - `check/vc.go`: 1812
 - `cmd/auth-core/main.go`: 83
 - `cmd/belay/m34_test.go`: 10
@@ -239,7 +239,7 @@ Cited at:
 - `check/grants_scope_test.go`: 10
 - `check/interfaces_test.go`: 526
 - `check/policy.go`: 14
-- `check/project.go`: 1104, 1279
+- `check/project.go`: 1149, 1324
 - `check/proof.go`: 1224
 - `cmd/belay/m34_test.go`: 43
 - `cmd/belay/m42_grant_test.go`: 39
@@ -247,13 +247,13 @@ Cited at:
 - `cmd/belay/main.go`: 585, 855, 899, 999
 - `cmd/belay/policy.go`: 13
 - `cmd/belay/policy_test.go`: 19
-- `cmd/belay/run.go`: 263, 612
+- `cmd/belay/run.go`: 281, 630
 - `cmd/belay/run_test.go`: 223
-- `docs/DIAGNOSTICS.md`: 1431, 2447
+- `docs/DIAGNOSTICS.md`: 1431, 2463
 - `docs/GRAMMAR.md`: 1801, 1809, 2094, 2539, 2675, 2793, 3220, 5034, 5425, 5863, 6165
 - `docs/HISTORY.md`: 358, 542, 610, 688, 1096, 1397, 1399, 1437, 1673, 3773, 3781
 - `docs/RULES.md`: 35, 51, 72
-- `errors/errors.go`: 283, 316, 1433, 1469
+- `errors/errors.go`: 283, 316, 1440, 1476
 
 #### `S3`
 
@@ -276,7 +276,7 @@ Cited at:
 
 - `check/namedarg_test.go`: 80
 - `construct/namedarg.go`: 30
-- `errors/errors.go`: 2362
+- `errors/errors.go`: 2369
 
 ### Agent-first rules (A)
 
@@ -297,7 +297,7 @@ Cited at:
 - `docs/HISTORY.md`: 814, 1769, 3778
 - `docs/RULES.md`: 5, 45
 - `docs/SKILLS.md`: 755
-- `errors/errors.go`: 989, 1562, 1600
+- `errors/errors.go`: 996, 1569, 1607
 
 #### `A2`
 
@@ -326,7 +326,7 @@ Cited at:
 - `docs/HISTORY.md`: 3, 310, 1980, 2553, 3973
 - `interp/arena_test.go`: 138
 - `syntax/ast.go`: 110, 702, 722
-- `syntax/parse.go`: 510, 2220
+- `syntax/parse.go`: 510, 2232
 - `syntax/tok.go`: 2
 
 #### `M2`
@@ -336,7 +336,7 @@ In-repo: none; defined outside the repository by design (see below).
 Cited at:
 
 - `.redteam/p12/goprobe/interval_test.go`: 32
-- `check/check.go`: 2083, 2086, 2450, 2722, 2822, 3235
+- `check/check.go`: 2099, 2102, 2466, 2750, 2850, 3263
 - `check/check_test.go`: 286, 319, 355, 567
 - `check/construct.go`: 544
 - `check/env.go`: 51
@@ -346,14 +346,14 @@ Cited at:
 - `check/typename.go`: 132
 - `check/value_position_test.go`: 112
 - `check/vc.go`: 2756
-- `check/worlds.go`: 132
+- `check/worlds.go`: 137
 - `construct/interfaces.go`: 347, 358, 818
 - `docs/GRAMMAR.md`: 369, 372, 550, 1214, 1966, 2297
 - `docs/HISTORY.md`: 242, 2553, 2744, 3842, 3973
 - `interp/gym.go`: 639
 - `interp/interp.go`: 259
 - `syntax/ast.go`: 72
-- `syntax/parse.go`: 2345
+- `syntax/parse.go`: 2357
 
 #### `M3`
 
@@ -361,7 +361,7 @@ In-repo: none; defined outside the repository by design (see below).
 
 Cited at:
 
-- `check/check.go`: 403
+- `check/check.go`: 414
 - `check/check_test.go`: 181
 - `check/contractclaim.go`: 310
 - `check/law_conformance_test.go`: 146
@@ -370,8 +370,8 @@ Cited at:
 - `check/summary.go`: 17
 - `check/vc.go`: 10, 158, 181, 838, 2537
 - `cmd/belay/main.go`: 35
-- `cmd/belay/run.go`: 123
-- `docs/DIAGNOSTICS.md`: 2300, 2316
+- `cmd/belay/run.go`: 141
+- `docs/DIAGNOSTICS.md`: 2307, 2323
 - `docs/GRAMMAR.md`: 2178, 3394
 - `docs/HISTORY.md`: 82, 2556, 2855, 2908, 3814
 - `errors/errors.go`: 53
@@ -395,13 +395,13 @@ In-repo: none; defined outside the repository by design (see below).
 Cited at:
 
 - `check/bare_callee_len_test.go`: 186
-- `check/check.go`: 166, 2913, 2970, 2985, 3021
-- `check/project.go`: 67, 510
+- `check/check.go`: 176, 2941, 2998, 3013, 3049
+- `check/project.go`: 67, 555
 - `check/proof.go`: 1061
 - `check/summary.go`: 50, 86
 - `check/valuecall.go`: 23
 - `check/wrapper_head_ctor_test.go`: 11
-- `cmd/belay/run.go`: 568
+- `cmd/belay/run.go`: 586
 - `construct/interfaces.go`: 347
 - `construct/types.go`: 522
 - `docs/DIAGNOSTICS.md`: 679, 979
@@ -450,7 +450,7 @@ In-repo: [docs/GRAMMAR.md § M7 body rules (historical; branch forms retired by 
 
 Cited at:
 
-- `check/check.go`: 2152, 2294
+- `check/check.go`: 2168, 2310
 - `docs/GRAMMAR.md`: 19, 179, 201, 204, 302, 371, 666, 850, 1966
 - `docs/HISTORY.md`: 142, 152
 - `fmt/fmt_test.go`: 363
@@ -487,7 +487,7 @@ In-repo: none; defined outside the repository by design (see below).
 
 Cited at:
 
-- `check/check.go`: 31, 682
+- `check/check.go`: 31, 698
 - `check/construct.go`: 537
 - `check/taint_test.go`: 12
 - `check/vc.go`: 1948
@@ -542,7 +542,7 @@ Cited at:
 
 - `builtins/builtins.go`: 2
 - `check/bitblast_test.go`: 224
-- `check/check.go`: 1608, 2821
+- `check/check.go`: 1624, 2849
 - `check/check_test.go`: 564
 - `check/selfhost_test.go`: 39
 - `check/vc.go`: 162, 591
@@ -606,7 +606,7 @@ In-repo: [docs/GRAMMAR.md § M14a user-defined types and field claims](GRAMMAR.m
 Cited at:
 
 - `check/bitblast_test.go`: 234
-- `check/check.go`: 2417
+- `check/check.go`: 2433
 - `docs/GRAMMAR.md`: 3400
 - `docs/TOUR.md`: 74
 
@@ -617,7 +617,7 @@ In-repo: [docs/GRAMMAR.md § M14a user-defined types and field claims](GRAMMAR.m
 Cited at:
 
 - `.redteam/fixtures/waves/harness/harness_test.go`: 267, 289
-- `check/check.go`: 51, 2468, 2776
+- `check/check.go`: 51, 2496, 2804
 - `check/dispatch.go`: 130
 - `check/fieldclaim.go`: 11
 - `check/summary.go`: 63, 100
@@ -638,7 +638,7 @@ Cited at:
 
 - `backend/emit.go`: 1555
 - `backend/records.go`: 12
-- `check/check.go`: 2801
+- `check/check.go`: 2829
 - `check/construct.go`: 150
 - `check/summary.go`: 63
 - `check/types_test.go`: 268
@@ -661,7 +661,7 @@ Cited at:
 
 - `backend/collections.go`: 10
 - `builtins/builtins.go`: 2, 15
-- `check/check.go`: 2128
+- `check/check.go`: 2144
 - `check/collections_test.go`: 10
 - `check/construct.go`: 521
 - `check/result_test.go`: 73
@@ -691,17 +691,17 @@ Cited at:
 - `.redteam/fixtures/waves/harness/harness_test.go`: 279
 - `backend/emit.go`: 1434
 - `builtins/builtins.go`: 36, 127, 165, 195, 250
-- `check/check.go`: 790, 2417, 2778
+- `check/check.go`: 806, 2433, 2806
 - `check/collections_test.go`: 51, 89, 426
 - `check/construct.go`: 326
-- `check/project.go`: 483
+- `check/project.go`: 528
 - `check/result_test.go`: 10, 207, 241
 - `construct/decltypes.go`: 110
 - `construct/types.go`: 99
 - `docs/DIAGNOSTICS.md`: 1657
 - `docs/GRAMMAR.md`: 28, 415, 422, 705, 818, 880, 2288, 2440, 2727, 3291, 3343
 - `docs/HISTORY.md`: 165, 828, 2316-2324, 3445, 3571, 3720
-- `errors/errors.go`: 219, 1392, 1398
+- `errors/errors.go`: 219, 1399, 1405
 - `interp/collections.go`: 155, 239
 - `interp/collections_test.go`: 84, 195
 - `interp/fsreal.go`: 24
@@ -739,7 +739,7 @@ In-repo: [docs/GRAMMAR.md § M17 string interpolation, multi-line literals, and 
 
 Cited at:
 
-- `check/check.go`: 4713
+- `check/check.go`: 4741
 - `docs/GRAMMAR.md`: 968
 - `fmt/fmt_test.go`: 440, 496
 - `migrate/migrate.go`: 65, 142
@@ -759,7 +759,7 @@ Cited at:
 
 - `backend/emit.go`: 1325
 - `backend/emit_test.go`: 616
-- `check/check.go`: 1735, 4498
+- `check/check.go`: 1751, 4526
 - `check/check_test.go`: 675, 746
 - `check/proof_test.go`: 297
 - `check/vc.go`: 1311, 2369
@@ -785,21 +785,21 @@ In-repo: [docs/GRAMMAR.md § M18a capability interfaces](GRAMMAR.md#m18a-capabil
 Cited at:
 
 - `.redteam/fixtures/waves/harness/harness_test.go`: 224
-- `check/check.go`: 56, 657, 3231, 3240
+- `check/check.go`: 56, 673, 3259, 3268
 - `check/check_test.go`: 283, 319, 337
 - `check/construct.go`: 25
 - `check/interfaces.go`: 62
 - `check/interfaces_test.go`: 572
-- `check/project.go`: 483, 508, 1063
+- `check/project.go`: 528, 553, 1108
 - `check/typename.go`: 132
-- `check/worlds.go`: 135
+- `check/worlds.go`: 140
 - `cmd/belay/main_test.go`: 570
 - `construct/interfaces.go`: 12, 474, 813, 917
 - `construct/types.go`: 522
 - `docs/DIAGNOSTICS.md`: 807
 - `docs/GRAMMAR.md`: 40, 221, 1146, 1268, 1276, 1618, 1950, 1955, 2304, 2315
 - `docs/HISTORY.md`: 231, 257, 326, 2336-2343, 2490, 2492, 2634, 2654, 2841, 3144, 3196, 3446, 3539, 3545, 3676, 3917
-- `errors/errors.go`: 229, 2291
+- `errors/errors.go`: 229, 2298
 - `fmt/fmt_test.go`: 572
 - `syntax/ast.go`: 435, 480, 510, 641
 - `syntax/base.go`: 326, 338, 359
@@ -814,10 +814,10 @@ Cited at:
 
 - `.redteam/fixtures/waves/harness/harness_test.go`: 225
 - `check/audit.go`: 15
-- `check/check.go`: 3243
+- `check/check.go`: 3271
 - `cmd/belay/main_test.go`: 1042
-- `cmd/belay/run.go`: 361
-- `docs/DIAGNOSTICS.md`: 2470
+- `cmd/belay/run.go`: 379
+- `docs/DIAGNOSTICS.md`: 2486
 - `docs/GRAMMAR.md`: 45, 72, 221, 1275, 1277, 1278, 1287
 - `docs/HISTORY.md`: 254, 269, 2344-2351, 2643, 2884, 2934, 3544, 3679, 3843
 - `errors/errors.go`: 233
@@ -839,7 +839,7 @@ Cited at:
 - `backend/emit.go`: 1421, 1668, 1864
 - `check/admission.go`: 24
 - `check/admission_test.go`: 15
-- `check/check.go`: 60, 2374, 2475, 2637, 2751, 2766
+- `check/check.go`: 60, 2390, 2503, 2665, 2779, 2794
 - `check/summary.go`: 22
 - `check/testutil_test.go`: 67
 - `check/vc.go`: 2774
@@ -848,7 +848,7 @@ Cited at:
 - `docs/DIAGNOSTICS.md`: 1491
 - `docs/GRAMMAR.md`: 49, 67-69, 222, 490, 1374, 1438, 1453, 1646, 2186
 - `docs/HISTORY.md`: 300, 310, 318, 380, 2227, 2353-2360, 3457, 3460, 3540, 3542, 3672
-- `errors/errors.go`: 241, 2680, 2693, 2706, 2718, 2730, 2746, 2763, 2780
+- `errors/errors.go`: 241, 2687, 2700, 2713, 2725, 2737, 2753, 2770, 2787
 - `fmt/fmt.go`: 60
 - `interp/interp.go`: 1413, 1490
 - `interp/program.go`: 189
@@ -869,11 +869,11 @@ Cited at:
 - `backend/emit.go`: 63, 851, 1880
 - `backend/emit_test.go`: 85, 141
 - `check/baseimpl_test.go`: 12
-- `check/check.go`: 26, 571, 576, 597, 834, 1620, 2926, 3133, 4214
+- `check/check.go`: 26, 587, 592, 613, 850, 1636, 2954, 3161, 4242
 - `check/check_test.go`: 494
 - `check/generics_test.go`: 107
 - `check/interfaces.go`: 124, 194
-- `check/project.go`: 1099, 1276, 1284, 1306
+- `check/project.go`: 1144, 1321, 1329, 1351
 - `check/proof.go`: 1203, 1213
 - `check/vc.go`: 855, 1876, 2714
 - `check/vocabulary.go`: 90
@@ -883,14 +883,14 @@ Cited at:
 - `construct/types.go`: 27, 40, 342
 - `docs/GRAMMAR.md`: 53, 78, 89, 1570, 1620, 1903, 1905, 2157, 2304, 2308, 2407
 - `docs/HISTORY.md`: 321, 440, 2361-2373, 3413, 3443, 3448, 3459, 3462, 3470, 3477, 3485, 3487, 3551, 3558
-- `errors/errors.go`: 841, 853
+- `errors/errors.go`: 848, 860
 - `interp/interp.go`: 729
 - `interp/program.go`: 16
 - `syntax/ast.go`: 635, 703, 908
 - `syntax/base.go`: 344, 350, 556, 652, 712, 720
 - `syntax/generics_test.go`: 11, 150, 198
 - `syntax/lex.go`: 240
-- `syntax/parse.go`: 1787, 2218, 2562
+- `syntax/parse.go`: 1787, 2230, 2574
 - `syntax/tok.go`: 48
 
 #### `M22`
@@ -904,7 +904,7 @@ Cited at:
 - `check/audit.go`: 16
 - `check/audit_test.go`: 42
 - `check/bitblast_test.go`: 106, 148, 188
-- `check/check.go`: 20, 76, 270, 543, 580, 751, 1780, 1842, 2093, 3100, 3118, 3334
+- `check/check.go`: 20, 76, 281, 559, 596, 767, 1796, 1858, 2109, 3128, 3146, 3362
 - `check/construct.go`: 539
 - `check/contractclaim.go`: 15, 65
 - `check/contractclaim_test.go`: 10, 33
@@ -933,7 +933,7 @@ In-repo: [docs/GRAMMAR.md § M23 the tooling arc](GRAMMAR.md#m23-the-tooling-arc
 
 Cited at:
 
-- `check/check.go`: 68, 586, 1350
+- `check/check.go`: 68, 602, 1366
 - `check/check_test.go`: 142, 772, 818
 - `check/contractclaim.go`: 195
 - `check/vocabulary.go`: 24, 89
@@ -947,13 +947,13 @@ In-repo: [docs/GRAMMAR.md § M24 the cleanup batch](GRAMMAR.md#m24-the-cleanup-b
 Cited at:
 
 - `check/baseimpl_test.go`: 73
-- `check/check.go`: 71, 533
+- `check/check.go`: 71, 549
 - `check/interfaces.go`: 127
 - `check/namedarg.go`: 8
 - `check/typename.go`: 11, 74
 - `check/valuecall.go`: 29
 - `check/worlds_test.go`: 109
-- `docs/DIAGNOSTICS.md`: 948, 2335
+- `docs/DIAGNOSTICS.md`: 948, 2342
 - `docs/GRAMMAR.md`: 92, 149, 1197, 1616, 2028, 2206, 2208, 2263, 3386
 - `docs/HISTORY.md`: 390, 417, 3501, 3505
 - `errors/errors.go`: 250, 256
@@ -966,12 +966,12 @@ In-repo: [docs/GRAMMAR.md § M25 Base condition verbs in value position](GRAMMAR
 Cited at:
 
 - `backend/emit.go`: 1213, 1293, 1694
-- `check/check.go`: 2082, 2910
+- `check/check.go`: 2098, 2938
 - `check/value_position_test.go`: 10, 111, 159
 - `check/valuecall.go`: 12, 16
 - `docs/GRAMMAR.md`: 297, 298, 2123, 2253, 2255, 2284, 2287, 2291
 - `docs/HISTORY.md`: 412, 424, 426, 436, 2390-2392, 2600, 2677, 3519, 3522
-- `errors/errors.go`: 797
+- `errors/errors.go`: 804
 - `interp/interp.go`: 972, 1560
 - `interp/valuecall_test.go`: 7, 76
 
@@ -985,7 +985,7 @@ Cited at:
 - `check/audit.go`: 16, 86
 - `check/audit_test.go`: 25, 81
 - `check/chan_test.go`: 117
-- `check/check.go`: 357, 398, 781, 914, 1400, 2884, 3411
+- `check/check.go`: 368, 409, 797, 930, 1416, 2912, 3439
 - `check/check_test.go`: 319, 636
 - `check/construct.go`: 245
 - `check/contractclaim.go`: 254
@@ -996,7 +996,7 @@ Cited at:
 - `check/interfaces_test.go`: 483, 497, 526, 544, 554
 - `check/namedarg.go`: 15, 47
 - `check/namedarg_test.go`: 80
-- `check/project.go`: 1099, 1102, 1272, 1274, 1288, 1309
+- `check/project.go`: 1144, 1147, 1317, 1319, 1333, 1354
 - `check/proof.go`: 1213, 1222, 1348
 - `check/proof_test.go`: 13
 - `check/redteam_wave2_test.go`: 10
@@ -1011,7 +1011,7 @@ Cited at:
 - `construct/namedarg.go`: 41
 - `docs/GRAMMAR.md`: 160, 1207, 1348, 1873, 1876, 2096, 2299, 2301, 2458, 2719, 2857, 2893, 3102, 5838
 - `docs/HISTORY.md`: 243, 288, 433, 510, 731, 798, 1018, 1406, 1641, 2352, 2393-2399, 2640, 2938, 3504, 3510, 3559, 3562, 3564, 3801
-- `errors/errors.go`: 829, 2096, 2361
+- `errors/errors.go`: 836, 2103, 2368
 - `interp/gym.go`: 638, 661
 - `interp/interp_test.go`: 329
 - `interp/program.go`: 675
@@ -1029,7 +1029,7 @@ Cited at:
 - `backend/channels.go`: 5, 21
 - `backend/emit.go`: 131
 - `check/chan_test.go`: 12, 14, 84, 202, 206
-- `check/check.go`: 3305, 3523, 3535, 3548
+- `check/check.go`: 3333, 3551, 3563, 3576
 - `construct/types.go`: 113
 - `docs/GRAMMAR.md`: 2361, 2363, 2465, 2474, 2483, 2487, 2496, 2620
 - `docs/HISTORY.md`: 477, 479, 517, 526, 533, 564, 2400-2407, 3005, 3182, 3415, 3416, 3419, 3449, 3452, 3473, 3479, 3482, 3572, 3576, 3582, 3592, 3648, 3893, 3900
@@ -1057,7 +1057,7 @@ Cited at:
 
 - `backend/channels.go`: 5, 6, 33
 - `backend/emit.go`: 144
-- `check/check.go`: 3315, 3683, 3689, 3699
+- `check/check.go`: 3343, 3711, 3717, 3727
 - `construct/types.go`: 160, 164
 - `docs/DIAGNOSTICS.md`: 381
 - `docs/GRAMMAR.md`: 2452, 2479, 2483, 2494, 2496, 2649, 2655, 2821
@@ -1078,7 +1078,7 @@ Cited at:
 
 - `backend/channels.go`: 94
 - `backend/emit.go`: 183
-- `cmd/belay/run.go`: 360
+- `cmd/belay/run.go`: 378
 - `cmd/belay/run_test.go`: 183
 - `cmd/belay/secrets_unlock_test.go`: 41
 - `cmd/belay/serve.go`: 634
@@ -1086,7 +1086,7 @@ Cited at:
 - `docs/DIAGNOSTICS.md`: 594
 - `docs/GRAMMAR.md`: 72, 1299, 1314, 1371, 2107, 2499, 2646, 2651, 2653, 2719, 2738, 3033
 - `docs/HISTORY.md`: 49, 472, 589, 593, 595, 640, 643, 906, 2348, 2415-2420, 2449, 3418, 3419, 3594, 3604, 3629
-- `errors/errors.go`: 268, 1045
+- `errors/errors.go`: 268, 1052
 - `fmt/fmt.go`: 453
 - `fmt/fmt_test.go`: 662
 - `interp/fsreal.go`: 3, 390
@@ -1119,26 +1119,26 @@ Cited at:
 
 - `check/audit.go`: 58, 87, 220
 - `check/audit_root_test.go`: 31, 131, 158
-- `check/check.go`: 88, 356, 3835
+- `check/check.go`: 88, 367, 3863
 - `check/contractclaim.go`: 65, 175, 194
 - `check/contractclaim_test.go`: 33
 - `check/interfaces.go`: 36
 - `check/policy.go`: 236
-- `check/project.go`: 662
+- `check/project.go`: 707
 - `check/summary.go`: 36
 - `check/vc.go`: 2800
 - `cmd/belay/audit_root_test.go`: 49
 - `cmd/belay/build.go`: 158
 - `cmd/belay/gate.go`: 12, 17
 - `cmd/belay/main_test.go`: 1125
-- `cmd/belay/run.go`: 330, 336
+- `cmd/belay/run.go`: 348, 354
 - `cmd/belay/test.go`: 50, 81, 241, 345, 370
 - `cmd/belay/wave3_gate_test.go`: 10
 - `cmd/belay/wave3_sampler_test.go`: 9
 - `construct/namedarg.go`: 32, 33
 - `docs/GRAMMAR.md`: 2782, 2827, 2841
 - `docs/HISTORY.md`: 655, 675, 714, 717, 741, 873, 2428-2436, 3379, 3380, 3496, 3506, 3510, 3633, 3651
-- `errors/errors.go`: 2131
+- `errors/errors.go`: 2138
 - `interp/fsreal.go`: 495
 - `migrate/migrate.go`: 482, 484
 - `migrate/migrate_test.go`: 286, 382, 462
@@ -1151,7 +1151,7 @@ Cited at:
 
 - `backend/emit.go`: 1056
 - `backend/emit_test.go`: 637
-- `check/check.go`: 945, 1216
+- `check/check.go`: 961, 1232
 - `check/check_test.go`: 880, 890, 925
 - `check/construct.go`: 153
 - `check/dispatch.go`: 107, 112, 257, 286
@@ -1164,7 +1164,7 @@ Cited at:
 - `construct/dispatch.go`: 90, 104
 - `docs/GRAMMAR.md`: 243, 246, 277, 446, 447, 932, 933, 2120, 2121, 2287, 2289, 2291, 2917, 2919, 2924, 3025, 3142
 - `docs/HISTORY.md`: 188, 426, 811, 813, 1016, 2437-2445, 3465, 3562, 3660-3662, 3713
-- `errors/errors.go`: 925
+- `errors/errors.go`: 932
 - `fmt/fmt_test.go`: 188
 - `interp/foreign.go`: 75
 - `interp/interp.go`: 408
@@ -1184,7 +1184,7 @@ Cited at:
 - `cmd/belay/shim_test.go`: 11
 - `docs/GRAMMAR.md`: 2096, 2097, 2107, 2354, 2989, 2991, 2998, 3034, 4946
 - `docs/HISTORY.md`: 468, 472, 629, 633, 807, 871, 873, 918, 2446-2452, 3365, 3366, 3607, 3609, 3612, 3614, 3625, 3627, 3629, 3636
-- `errors/errors.go`: 1080
+- `errors/errors.go`: 1087
 - `interp/foreign.go`: 56, 129
 - `interp/fsreal.go`: 31, 42, 397, 451
 - `interp/fsreal_linux.go`: 8
@@ -1206,7 +1206,7 @@ In-repo: [docs/GRAMMAR.md § M33 the work list and caller-context proofs](GRAMMA
 Cited at:
 
 - `backend/emit_test.go`: 497
-- `check/check.go`: 561
+- `check/check.go`: 577
 - `check/construct.go`: 288
 - `check/contractclaim.go`: 353
 - `check/interfaces.go`: 38
@@ -1220,7 +1220,7 @@ Cited at:
 - `cmd/belay/main_test.go`: 1149, 1170, 1238, 1336, 1363
 - `docs/GRAMMAR.md`: 3078, 3080, 3126, 3144, 3169, 3200, 3270, 3313, 5941
 - `docs/HISTORY.md`: 933, 935, 942, 990, 1074, 1104, 2453-2456, 2460-2462, 3310, 3523, 3644
-- `errors/errors.go`: 577
+- `errors/errors.go`: 584
 - `errors/errors_test.go`: 154
 
 #### `M34`
@@ -1230,9 +1230,9 @@ In-repo: [docs/GRAMMAR.md § M34 the discharge rule is enforced at every call si
 Cited at:
 
 - `backend/emit_test.go`: 82, 526
-- `check/check.go`: 567, 896, 3078
+- `check/check.go`: 583, 912, 3106
 - `check/construct.go`: 296, 310, 593
-- `check/project.go`: 1395, 1444
+- `check/project.go`: 1440, 1489
 - `check/scope.go`: 1336
 - `check/summary.go`: 25, 103
 - `check/vc.go`: 1796, 2783, 2784
@@ -1263,22 +1263,22 @@ Cited at:
 - `backend/differential_test.go`: 24
 - `backend/missing_data_test.go`: 21
 - `check/chan_test.go`: 50
-- `check/check.go`: 90, 317, 376, 477, 2726
+- `check/check.go`: 90, 328, 387, 488, 2754
 - `check/interfaces.go`: 32
-- `check/project.go`: 419
+- `check/project.go`: 464
 - `check/proof.go`: 1131
 - `check/scope.go`: 258
 - `check/scope_test.go`: 116
 - `check/typename.go`: 256, 267
-- `check/worlds.go`: 144
-- `cmd/belay/run.go`: 225
+- `check/worlds.go`: 149
+- `cmd/belay/run.go`: 243
 - `cmd/belay/run_test.go`: 282
 - `construct/interfaces.go`: 24, 83, 431, 465
 - `construct/roles.go`: 5
-- `docs/DIAGNOSTICS.md`: 787, 1001, 2010, 2094
+- `docs/DIAGNOSTICS.md`: 787, 1001, 2010, 2101
 - `docs/GRAMMAR.md`: 2377, 2378, 3412, 3439, 3461, 3478, 3502
 - `docs/HISTORY.md`: 1221
-- `errors/errors.go`: 292, 301, 305, 312, 2434, 2637, 2673
+- `errors/errors.go`: 292, 301, 305, 312, 2441, 2644, 2680
 - `interp/gym.go`: 165, 257, 337, 840, 928
 - `interp/identity.go`: 11
 - `interp/interp.go`: 183
@@ -1296,10 +1296,10 @@ In-repo: [docs/GRAMMAR.md § M36b scoped authority, the blanket, and CSRF-by-typ
 
 Cited at:
 
-- `check/check.go`: 95, 299, 330, 482, 853, 1998, 2858, 3039, 3267
+- `check/check.go`: 95, 310, 341, 493, 869, 2014, 2886, 3067, 3295
 - `check/identity.go`: 40
 - `check/obligations.go`: 59, 86
-- `check/project.go`: 40, 695
+- `check/project.go`: 40, 740
 - `check/scope.go`: 258, 2015, 2165
 - `check/scope_test.go`: 116, 144, 228
 - `check/summary.go`: 108, 153
@@ -1308,10 +1308,10 @@ Cited at:
 - `cmd/belay/run_test.go`: 41
 - `construct/interfaces.go`: 471, 488
 - `construct/scope.go`: 10
-- `docs/DIAGNOSTICS.md`: 2010, 2094
+- `docs/DIAGNOSTICS.md`: 2010, 2101
 - `docs/GRAMMAR.md`: 3417, 3427, 3461, 3469, 3478, 3489, 3499, 3500, 3599, 3601, 5351, 5869
 - `docs/HISTORY.md`: 1156, 1167-1178, 1212, 1501, 3215
-- `errors/errors.go`: 305, 312, 2615, 2638, 2674
+- `errors/errors.go`: 305, 312, 2622, 2645, 2681
 - `interp/gym.go`: 194, 260, 337, 683
 - `interp/interp.go`: 1708
 - `interp/program.go`: 541
@@ -1333,7 +1333,7 @@ Cited at:
 - `check/auth_core_audit_test.go`: 37
 - `check/identity.go`: 59, 89
 - `check/identity_test.go`: 170
-- `cmd/belay/run.go`: 540
+- `cmd/belay/run.go`: 558
 - `docs/GRAMMAR.md`: 3588, 5374, 5376
 - `docs/HISTORY.md`: 1182, 1224, 1312, 1321-1331, 3429, 3433, 3434, 3438
 - `interp/foreign.go`: 356
@@ -1359,7 +1359,7 @@ Cited at:
 - `docs/AUTH-AUDIT.md`: 38, 41, 98, 119, 124, 144, 199, 265, 295, 297
 - `docs/GRAMMAR.md`: 5481
 - `docs/HISTORY.md`: 1366, 1375-1385, 1389, 3261, 3431, 3435, 3436, 3438, 3512, 3638
-- `errors/errors.go`: 2111
+- `errors/errors.go`: 2118
 - `interp/foreign.go`: 96, 228, 293, 506
 - `interp/identity_core.go`: 237
 - `interp/m37_test.go`: 14, 79, 103
@@ -1391,12 +1391,12 @@ Cited at:
 - `cmd/belay/main.go`: 585, 855, 971
 - `cmd/belay/policy.go`: 13
 - `cmd/belay/policy_test.go`: 19, 236
-- `cmd/belay/run.go`: 263, 612
+- `cmd/belay/run.go`: 281, 630
 - `cmd/belay/run_test.go`: 208, 223, 241
 - `docs/DIAGNOSTICS.md`: 1431
 - `docs/GRAMMAR.md`: 1809, 1815, 5450, 5737, 5739, 5979, 6208
 - `docs/HISTORY.md`: 1394, 1396, 1403-1414, 2911, 3361, 3382, 3513, 3781, 3787
-- `errors/errors.go`: 283, 1433
+- `errors/errors.go`: 283, 1440
 
 #### `M39b`
 
@@ -1415,13 +1415,13 @@ Cited at:
 
 - `check/audit.go`: 201, 226
 - `check/audit_root_test.go`: 54
-- `check/check.go`: 407, 447, 3852
+- `check/check.go`: 418, 458, 3880
 - `check/m40_discharge_test.go`: 10
 - `check/m40_scope_decl_test.go`: 10
 - `check/m40_scope_spawn_test.go`: 10
 - `check/policy.go`: 93, 242
 - `check/policy_test.go`: 101
-- `check/project.go`: 1404
+- `check/project.go`: 1449
 - `check/scope.go`: 902, 2129, 2190
 - `check/vc.go`: 1808
 - `check/w40_fixtures_test.go`: 12, 57
@@ -1435,7 +1435,7 @@ Cited at:
 - `construct/interfaces.go`: 105, 158, 242, 269, 642
 - `docs/GRAMMAR.md`: 2809, 3231, 5793, 5802, 5804, 5851, 5853, 5979
 - `docs/HISTORY.md`: 742, 1170, 1407, 1430, 1432, 1448-1461
-- `errors/errors.go`: 565, 1438, 2079
+- `errors/errors.go`: 572, 1445, 2086
 
 #### `M41`
 
@@ -1452,7 +1452,7 @@ In-repo: [docs/GRAMMAR.md § M42 the request artifact: authority needs are legib
 
 Cited at:
 
-- `check/check.go`: 82, 547
+- `check/check.go`: 82, 563
 - `check/defaults.go`: 3
 - `check/defaults_test.go`: 12
 - `check/grants.go`: 13
@@ -1462,13 +1462,13 @@ Cited at:
 - `cmd/belay/main.go`: 613, 677, 683
 - `cmd/belay/main_test.go`: 1218
 - `cmd/belay/policy.go`: 21, 48
-- `cmd/belay/run.go`: 600
+- `cmd/belay/run.go`: 618
 - `cmd/belay/run_test.go`: 240
 - `cmd/belay/serve.go`: 1009
 - `construct/worlds.go`: 27
 - `docs/GRAMMAR.md`: 3881, 5930, 5932, 5995, 6059, 6186, 6188, 6232, 6250, 6257
 - `docs/HISTORY.md`: 1263, 1539, 1541, 1550-1557, 1565, 1574-1580, 1586, 1596-1603, 1609, 1619-1624, 1626, 3384, 3515, 3525, 3529, 3534
-- `errors/errors.go`: 1486, 1539
+- `errors/errors.go`: 1493, 1546
 
 #### `M43`
 
@@ -1477,10 +1477,10 @@ In-repo: [docs/GRAMMAR.md § M43 the ledger is structural and the verdict is con
 Cited at:
 
 - `cmd/belay/main.go`: 899, 999
-- `docs/DIAGNOSTICS.md`: 2447
+- `docs/DIAGNOSTICS.md`: 2463
 - `docs/GRAMMAR.md`: 1850, 6157, 6159, 6164, 6303
 - `docs/HISTORY.md`: 1631, 1633, 1638-1643
-- `errors/errors.go`: 316, 1469
+- `errors/errors.go`: 316, 1476
 - `telemetry/telemetry_test.go`: 10
 
 #### `M44`
@@ -1491,7 +1491,7 @@ Cited at:
 
 - `cmd/belay/main.go`: 175
 - `cmd/belay/new.go`: 49
-- `cmd/belay/run.go`: 140
+- `cmd/belay/run.go`: 158
 - `cmd/belay/serve.go`: 190, 1229
 - `cmd/belay/shim_test.go`: 15
 - `docs/GRAMMAR.md`: 4, 5636, 6259, 6261, 6324
@@ -1507,7 +1507,7 @@ In-repo: [docs/DATA-PLANE-AUDIT.md § The typed foreign seam (TF-1..TF-3)](DATA-
 Cited at:
 
 - `check/audit.go`: 391
-- `check/check.go`: 370
+- `check/check.go`: 381
 - `check/contractclaim.go`: 34, 136
 - `check/z3.go`: 40
 - `cmd/belay/refs.go`: 363
@@ -1522,10 +1522,10 @@ In-repo: [docs/GRAMMAR.md § Ambiguities resolved while implementing M1 surface 
 
 Cited at:
 
-- `check/check.go`: 111, 500
+- `check/check.go`: 111, 511
 - `check/construct.go`: 610
 - `check/project.go`: 247
-- `check/runloop.go`: 436
+- `check/runloop.go`: 443
 - `construct/taint.go`: 328
 - `docs/GRAMMAR.md`: 2004
 - `docs/SKILLS.md`: 161
@@ -1569,7 +1569,7 @@ Cited at:
 
 - `backend/emit.go`: 157
 - `backend/net_build_test.go`: 3
-- `check/check.go`: 2871, 3054, 3059, 3276
+- `check/check.go`: 2899, 3082, 3087, 3304
 - `check/net.go`: 3
 - `check/net_test.go`: 3
 - `cmd/belay/net_decode_hook_test.go`: 3
@@ -1715,7 +1715,7 @@ In-repo: [docs/GRAMMAR.md § M15 collections and comprehensions](GRAMMAR.md#m15-
 
 Cited at:
 
-- `check/check.go`: 2226
+- `check/check.go`: 2242
 - `check/record_keys_test.go`: 10, 39, 65
 - `check/typename.go`: 197
 - `docs/GRAMMAR.md`: 751
@@ -1732,12 +1732,12 @@ Cited at:
 
 - `backend/collections.go`: 55
 - `backend/loop_test.go`: 16
-- `check/check.go`: 1022
+- `check/check.go`: 1038
 - `check/loop_test.go`: 10, 128, 130
 - `docs/DIAGNOSTICS.md`: 855, 902
 - `docs/GRAMMAR.md`: 6333, 6605
 - `docs/HISTORY.md`: 1760, 1816, 2859
-- `errors/errors.go`: 349, 356, 957, 970
+- `errors/errors.go`: 349, 356, 964, 977
 - `interp/interp.go`: 415
 - `interp/loop_test.go`: 79
 - `syntax/ast.go`: 962, 968
@@ -1752,15 +1752,15 @@ Cited at:
 
 - `backend/collections.go`: 60, 88
 - `backend/loop_test.go`: 124
-- `check/check.go`: 1029, 1058, 1138
+- `check/check.go`: 1045, 1074, 1154
 - `check/loop_test.go`: 129, 158
-- `check/project.go`: 1047
+- `check/project.go`: 1092
 - `check/proof.go`: 121, 244
 - `check/summary.go`: 117, 128
 - `docs/DIAGNOSTICS.md`: 924
 - `docs/GRAMMAR.md`: 6344, 6606
 - `docs/HISTORY.md`: 1758, 1761, 1769-1775, 1816, 2859
-- `errors/errors.go`: 362, 987, 1002, 1018
+- `errors/errors.go`: 362, 994, 1009, 1025
 - `interp/interp.go`: 423, 448, 463
 - `interp/loop_test.go`: 80, 184
 - `syntax/ast.go`: 963, 971
@@ -1774,7 +1774,7 @@ Cited at:
 
 - `builtins/builtins.go`: 132
 - `check/aggregate_test.go`: 10
-- `check/check.go`: 99, 491, 4447
+- `check/check.go`: 99, 502, 4475
 - `check/scope.go`: 793, 812, 835, 1223, 1230, 1702, 1722
 - `cmd/belay-db-pg/main.go`: 102, 1310
 - `cmd/belay-db-pg/main_test.go`: 732
@@ -1783,7 +1783,7 @@ Cited at:
 - `docs/DIAGNOSTICS.md`: 112
 - `docs/GRAMMAR.md`: 4907, 6388, 6414, 6468, 6607
 - `docs/HISTORY.md`: 1777, 1779, 1786-1796, 1817, 1820, 2872
-- `errors/errors.go`: 369, 2445, 2455
+- `errors/errors.go`: 369, 2452, 2462
 - `internal/dbproto/dbproto.go`: 218, 280
 - `interp/aggregate_test.go`: 11, 73
 - `interp/collections.go`: 325
@@ -1811,7 +1811,7 @@ Cited at:
 
 - `backend/runloop_test.go`: 67
 - `backend/scheduler_test.go`: 9
-- `check/runloop.go`: 16, 153
+- `check/runloop.go`: 16, 28, 160
 - `check/runloop_test.go`: 113
 - `check/runlooplaw.go`: 11
 - `cmd/belay/serve.go`: 1304
@@ -1841,7 +1841,7 @@ In-repo: [docs/HISTORY.md § Status: MF (the multi-file arc — one construct, t
 
 Cited at:
 
-- `check/check.go`: 3791
+- `check/check.go`: 3819
 - `check/spawn_test.go`: 246
 - `cmd/belay/multifile_test.go`: 17
 - `cmd/belay/test.go`: 172
@@ -1883,7 +1883,7 @@ Cited at:
 
 - `backend/emit.go`: 26
 - `check/scope.go`: 1893, 2024
-- `cmd/belay/run.go`: 640
+- `cmd/belay/run.go`: 658
 - `cmd/belay/run_route_test.go`: 8, 92
 - `cmd/belay/serve.go`: 9, 1934
 - `cmd/belay/serve_test.go`: 23
@@ -1902,7 +1902,7 @@ Cited at:
 - `check/defaults.go`: 30
 - `check/defaults_test.go`: 82
 - `cmd/belay/main.go`: 12
-- `cmd/belay/run.go`: 894
+- `cmd/belay/run.go`: 912
 - `cmd/belay/run_route_test.go`: 181
 - `cmd/belay/serve.go`: 3, 450, 562
 - `cmd/belay/serve_test.go`: 22
@@ -1920,10 +1920,10 @@ Cited at:
 
 - `cmd/belay-db-pg/main.go`: 2
 - `cmd/belay-db/main.go`: 2, 70
-- `cmd/belay/run.go`: 387, 551, 578
+- `cmd/belay/run.go`: 405, 569, 596
 - `docs/GRAMMAR.md`: 1339, 1837, 3895, 4450, 4452, 4922
 - `docs/HISTORY.md`: 279, 1265, 1267, 1294, 2497, 3170, 3398, 3401, 3404, 3598, 3600, 3602, 3870
-- `errors/errors.go`: 1062
+- `errors/errors.go`: 1069
 - `interp/dbcore.go`: 3
 - `interp/dbpath.go`: 3
 - `interp/dbpath_test.go`: 8
@@ -1968,9 +1968,9 @@ In-repo: [docs/GRAMMAR.md § The pinned replay record (TP-1)](GRAMMAR.md#the-pin
 Cited at:
 
 - `backend/runloop_test.go`: 162
-- `check/check.go`: 114, 506, 515
+- `check/check.go`: 114, 517, 531
 - `check/project.go`: 257
-- `check/runloop.go`: 252, 262, 447
+- `check/runloop.go`: 259, 269, 454
 - `check/testutil_test.go`: 130
 - `cmd/belay/pin.go`: 25
 - `docs/GRAMMAR.md`: 6733, 6775
@@ -1985,7 +1985,7 @@ In-repo: none; defined outside the repository by design (see below).
 
 Cited at:
 
-- `check/runloop.go`: 270
+- `check/runloop.go`: 277
 - `check/testutil_test.go`: 131
 - `cmd/belay/main_test.go`: 56, 181
 - `cmd/belay/pin.go`: 26, 106, 165
@@ -2035,7 +2035,7 @@ Cited at:
 - `docs/DIAGNOSTICS.md`: 175, 876
 - `docs/GRAMMAR.md`: 4995, 5051, 5053, 5124, 5133, 5142, 5165, 5203, 6148, 6151
 - `docs/HISTORY.md`: 1603, 1666, 1676, 1678, 1680, 1687-1693, 1709, 1715
-- `errors/errors.go`: 323, 330, 1598, 1616
+- `errors/errors.go`: 323, 330, 1605, 1623
 - `interp/dbcore.go`: 1513
 - `pack/manifest.go`: 369
 - `pack/pack.go`: 36
@@ -2052,12 +2052,12 @@ Cited at:
 - `cmd/belay-db/main.go`: 321
 - `cmd/belay-db/main_test.go`: 651
 - `cmd/belay/datatier.go`: 3
-- `cmd/belay/run.go`: 298
+- `cmd/belay/run.go`: 316
 - `cmd/belay/serve.go`: 581, 854
 - `docs/DATA-PLANE-AUDIT.md`: 9, 90, 107, 175, 255, 297, 319, 323
 - `docs/GRAMMAR.md`: 4197, 4709, 4995, 5023, 5031, 5049, 5055, 5125, 5131, 5133, 5206
 - `docs/HISTORY.md`: 1666, 1674, 1676, 1683, 1694, 1696, 1698, 1704-1711, 1935
-- `errors/errors.go`: 1498
+- `errors/errors.go`: 1505
 - `internal/dbproto/dbproto.go`: 93
 - `interp/dbcore.go`: 47, 258
 - `interp/gym.go`: 43, 519
@@ -2075,12 +2075,12 @@ Cited at:
 - `cmd/belay/datatier_test.go`: 106
 - `cmd/belay/main.go`: 604, 874
 - `cmd/belay/policy.go`: 72
-- `cmd/belay/run.go`: 298
+- `cmd/belay/run.go`: 316
 - `cmd/belay/serve.go`: 581
 - `docs/DATA-PLANE-AUDIT.md`: 20, 218, 321, 329
 - `docs/GRAMMAR.md`: 4709, 5056, 5176, 5184, 5186, 6068, 6070, 6148
 - `docs/HISTORY.md`: 1596, 1603, 1683, 1694, 1710, 1713, 1715, 1724-1732
-- `errors/errors.go`: 1497, 1516
+- `errors/errors.go`: 1504, 1523
 
 #### `TR-5`
 
@@ -2089,11 +2089,11 @@ In-repo: [docs/DATA-PLANE-AUDIT.md § TR-5 status: the deployment matrix and the
 Cited at:
 
 - `authcore/signkey.go`: 212
-- `check/worlds.go`: 33, 323
+- `check/worlds.go`: 33, 328
 - `check/worlds_test.go`: 45
 - `cmd/belay/datatier.go`: 128
 - `cmd/belay/main.go`: 592, 631, 862
-- `cmd/belay/run.go`: 285, 589
+- `cmd/belay/run.go`: 303, 607
 - `cmd/belay/serve.go`: 575
 - `cmd/belay/test.go`: 749
 - `cmd/belay/tr5_test.go`: 3
@@ -2102,7 +2102,7 @@ Cited at:
 - `docs/DIAGNOSTICS.md`: 399
 - `docs/GRAMMAR.md`: 4710, 5019, 5129, 5241, 5243
 - `docs/HISTORY.md`: 1709, 1710, 1725, 1727, 1738, 1740, 1750-1755
-- `errors/errors.go`: 339, 1497, 1559, 1584
+- `errors/errors.go`: 339, 1504, 1566, 1591
 - `fmt/fmt.go`: 453
 - `fmt/fmt_test.go`: 686
 - `syntax/ast.go`: 575
@@ -2167,7 +2167,7 @@ In-repo: none; defined outside the repository by design (see below).
 
 Cited at:
 
-- `check/check.go`: 760
+- `check/check.go`: 776
 - `check/net_hardening_test.go`: 3, 13, 35
 
 #### `F-C`
@@ -2261,12 +2261,12 @@ Cited at:
 
 - `backend/route_emit.go`: 10
 - `check/scope.go`: 2147
-- `cmd/belay/run.go`: 640
+- `cmd/belay/run.go`: 658
 - `docs/GRAMMAR.md`: 3767
 - `docs/HISTORY.md`: 1235
 - `interp/program.go`: 27
 - `interp/route.go`: 30
-- `syntax/parse.go`: 2796
+- `syntax/parse.go`: 2808
 
 #### `D-NET`
 
@@ -2290,7 +2290,7 @@ Cited at:
 
 - `backend/parity_test.go`: 52, 63
 - `backend/serve_test.go`: 15
-- `cmd/belay/run.go`: 893
+- `cmd/belay/run.go`: 911
 - `cmd/belay/run_route_test.go`: 35
 - `cmd/belay/serve.go`: 2213, 2219
 - `cmd/belay/serve_test.go`: 227
@@ -2309,7 +2309,7 @@ Cited at:
 - `docs/GRAMMAR.md`: 3733, 3867, 3938
 - `docs/HISTORY.md`: 3588
 - `docs/TOUR.md`: 89
-- `errors/errors.go`: 2264
+- `errors/errors.go`: 2271
 - `interp/route.go`: 16, 54
 - `interp/route_auth_test.go`: 116
 
@@ -2433,8 +2433,8 @@ Cited at:
 
 - `check/admission_test.go`: 574
 - `construct/load.go`: 568
-- `docs/DIAGNOSTICS.md`: 2504
-- `errors/errors.go`: 531, 2063
+- `docs/DIAGNOSTICS.md`: 2520
+- `errors/errors.go`: 531, 2070
 - `pack/manifest.go`: 47
 
 #### `D-M-5`
@@ -2451,7 +2451,7 @@ In-repo: none; defined outside the repository by design (see below).
 
 Cited at:
 
-- `check/check.go`: 3791
+- `check/check.go`: 3819
 - `check/spawn_test.go`: 246
 
 #### `D-MF-6`
@@ -2469,10 +2469,10 @@ In-repo: none; defined outside the repository by design (see below).
 Cited at:
 
 - `check/auth_pack_test.go`: 22
-- `check/check.go`: 138, 553
+- `check/check.go`: 138, 569
 - `check/contractclaim.go`: 294
 - `check/packlaw_test.go`: 12, 51, 64, 126, 175
-- `errors/errors.go`: 1702, 1723, 1746, 1910, 2043
+- `errors/errors.go`: 1709, 1730, 1753, 1917, 2050
 - `pack/resolve.go`: 293
 
 #### `D-M-8`

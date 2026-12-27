@@ -273,10 +273,39 @@ func LoadProjectInWorldWithOptions(sources []Source, world string, opts ProjectO
 	// no secrets (or no selected world at all) passes nil, keeping the
 	// ordinary unknown-symbol behavior for any secrets citation.
 	var secretNames map[string]bool
-	if w, ok := prog.Worlds.Get(world); ok && len(w.Secrets) > 0 {
-		secretNames = make(map[string]bool, len(w.Secrets))
-		for _, s := range w.Secrets {
-			secretNames[s.Name] = true
+	// SE-1, consumer-feedback I5: when the selected world is REAL but declares
+	// no secrets, a `secrets.NAME` citation is a world-selection problem, not
+	// an unknown symbol. The repair hints are computed here — the project door
+	// owns the world table — and carried into every per-file checker; the
+	// checker emits them at the citation site. An unknown selected world keeps
+	// the fall-through (the E_WORLD unknown-world refusal owns that fault).
+	var secretsUnresolved []string
+	if w, ok := prog.Worlds.Get(world); ok {
+		if len(w.Secrets) > 0 {
+			secretNames = make(map[string]bool, len(w.Secrets))
+			for _, s := range w.Secrets {
+				secretNames[s.Name] = true
+			}
+		} else {
+			secretsUnresolved = []string{
+				"declare the secret in the world you check or run: `secrets: \"<name>\"`",
+			}
+			for _, name := range sortedWorldNames(prog.Worlds) {
+				if name == world {
+					continue
+				}
+				other := prog.Worlds.Worlds[name]
+				if other == nil || len(other.Secrets) == 0 {
+					continue
+				}
+				names := make([]string, 0, len(other.Secrets))
+				for _, s := range other.Secrets {
+					names = append(names, s.Name)
+				}
+				secretsUnresolved = append(secretsUnresolved,
+					"world `"+name+"` declares secrets ["+strings.Join(names, ", ")+
+						"] — check or run in it: `--world "+name+"`")
+			}
 		}
 	}
 
@@ -290,26 +319,30 @@ func LoadProjectInWorldWithOptions(sources []Source, world string, opts ProjectO
 				pf.Errors = append(pf.Errors, registry...)
 			}
 			pf.Result = CheckWithOptions(f.Src, f.AST, CheckOptions{
-				Foreigns:      foreignNames,
-				ForeignSigs:   prog.ForeignSigs,
-				Signatures:    prog.Signatures,
-				Partitions:    prog.Partitions,
-				Types:         prog.Types,
-				Authority:     prog.Auth,
-				Roles:         prog.Roles,
-				Scopes:        prog.Scopes,
-				RowsSchemas:   prog.RowsSchemas,
-				LoopInboxes:   loopInboxes,
-				BodySchemas:   bodySchemas,
-				Laws:          laws,
-				Secrets:       secretNames,
-				SourcePath:    f.Name,
-				PinFS:         opts.PinFS,
-				GeneratingPin: opts.GeneratingPin,
-				SkipPin:       opts.SkipPin,
-				Module:        prog.Context(f),
-				Verbs:         prog.Verbs,
-				VerbParams:    prog.VerbParams,
+				Foreigns:    foreignNames,
+				ForeignSigs: prog.ForeignSigs,
+				Signatures:  prog.Signatures,
+				Partitions:  prog.Partitions,
+				Types:       prog.Types,
+				Authority:   prog.Auth,
+				Roles:       prog.Roles,
+				Scopes:      prog.Scopes,
+				RowsSchemas: prog.RowsSchemas,
+				LoopInboxes: loopInboxes,
+				BodySchemas: bodySchemas,
+				Laws:        laws,
+				Secrets:     secretNames,
+				// SE-1, consumer-feedback I5: the world-table repair hints for a
+				// `secrets.NAME` citation under a real world that declares no
+				// secrets. Nil keeps the ordinary unknown-symbol behavior.
+				SecretsUnresolved: secretsUnresolved,
+				SourcePath:        f.Name,
+				PinFS:             opts.PinFS,
+				GeneratingPin:     opts.GeneratingPin,
+				SkipPin:           opts.SkipPin,
+				Module:            prog.Context(f),
+				Verbs:             prog.Verbs,
+				VerbParams:        prog.VerbParams,
 
 				AuditedForeigns:       p.auditGrants,
 				AllowUnauditedTrusted: p.allowUnauditedTrusted,
@@ -351,6 +384,18 @@ func LoadProjectInWorldWithOptions(sources []Source, world string, opts ProjectO
 }
 
 // projectRouteLaw renders the derived blanket law over every parsed file.
+// sortedWorldNames returns the world table's keys in sorted order, so the
+// SE-1 repair hints (the worlds that declare secrets) render deterministically
+// regardless of Go's map iteration order.
+func sortedWorldNames(t *construct.WorldTable) []string {
+	names := make([]string, 0, len(t.Worlds))
+	for name := range t.Worlds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
 func projectRouteLaw(files []*ProjectFile) string {
 	asts := make([]*syntax.File, 0, len(files))
 	for _, pf := range files {

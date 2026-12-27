@@ -26,6 +26,23 @@ This block is the **what-the-checker-proves** block. Belay's trust claim is that
 - **Bare-callee refusals.** A `len`/size builtin called on a bare symbol rather than a collection is refused (the `E_TYPE`/`bare_callee` checks in `check/bare_callee_len_test.go`).
 - **The one-gate doctrine (M30).** `gateProject` is the single obligation surface consumed by `belay check`, `belay run`, and `belay test`; a program any door rejects is rejected identically at every door.
 
+## The diagnostics standard — "names the repair" (consumer-feedback I5)
+
+Every E-code's message + hints must **name the repair**: a lane reading the diagnostic, with no other context, can state the next action. `E_HAS_GUARD` and `E_SECRET_LEAK` are the bar — E_HAS_GUARD names the receiver, the field, and the exact `when row.has(.field)` guard spelling; E_SECRET_LEAK names the sink position and the declared-conversion repair. The standard has three components:
+
+1. **The fault in the value's own terms** — what is wrong, where, in the spelling the program wrote (not the checker's internal view of it).
+2. **The repair as a concrete action** — a spelling, a verb, a command (`at_most(N)`, `--world local`, `belay secrets init`, `belay pin --update`), never just "invalid" or a restatement of the rule.
+3. **The hint list carrying the repair** when the one-line message cannot — the hints are where multi-step repairs and did-you-mean alternatives live.
+
+The worked counter-examples (all fixed in the consumer-feedback I5 audit; each is the negative exemplar of one component above):
+
+- **The prefix-`?` nullable** (counter-example a): `?Secret<String>` in a type position was a generic `E_PARSE` ("expected a type") that named the fault but not the repair; the dedicated hint now names the exact trailing spelling (`Secret<String>?` is legal, the marker trails a type — `syntax/parse.go`, pinned by `TestParsePrefixQuestionNullableHint` and the fixture `nullable_prefix_q`).
+- **The `--world demo` secrets citation** (counter-example b): a `secrets.NAME` citation under a world that declares no secrets was a misleading `E_UNMATCHED_WORD` unknown-symbol; the dedicated `SecretsUnresolved` surface names the world as the problem and the world-table repair (declare the secret, or check/run in a world that does — `check/project.go` computes the hints, `errors/errors.go` `SecretsUnresolved`; pinned by `TestSecretsUnresolvedWorldNamesTheWorld` and the fixture `secret_world_demo_refusal`).
+- **The `E_SECRET_MISSING` exit-class mismatch** (counter-example c): the docs said exit 4 while the run door exited 1 — a diagnostic that names the wrong *consequence* teaches a wrong reflex. Reconciled to ONE class, 1, everywhere it surfaces: the unlock/DSN/db.key pre-flight refusals and the interp-side secret door alike (`cmd/belay/run.go` `runtimeExitCode`, the registry note in `cmd/belay/diagnostics.go`); the class is stated with its reason — an environment provisioning failure, not a stopped program.
+- **The child refusals pointing at `BELAY_DB_SEAL_KEY`** (counter-example d): the seal-key env name is a spawn-env detail, not the actionable surface; the lead now names the human repair (`belay secrets init` — the key provisioning command) with the env name demoted to a technical note (`internal/dbproto` `ErrorSecretFieldNoKey`, `internal/dbseal` `ErrFieldNoKey`).
+
+**The rule binds new codes.** A new E-code that does not name its repair does not land — the review applies the same bar this audit applied retroactively. The two recorded exemptions (an honest-decision verdict whose content IS the verdict, e.g. `E_UNKNOWN`; a machine-minted payload's fail-closed canonicalization fault, e.g. `E_CANON`'s grant-claim arms — no user-facing repair spelling exists) are the only accepted shapes, and each states its reason in the audit table (`.redteam/design-consumer-feedback.md`, the I5 close). One generator-fidelity caveat: `docs/DIAGNOSTICS.md` is generated from the constructors and under-reports call-site-supplied conditional hints (the `(caller-supplied hints)` row) — audit against `errors/errors.go` and the call sites, not the doc alone.
+
 ## House patterns
 
 - **Pattern files + test helpers.** Every refusal is pinned twice: a `check/*_test.go` unit and (where it is a security surface) a `testdata/redteam/*.belay` corpus fixture with a `.belay.expect` sidecar. The fixtures under `testdata/redteam/g01_*`, `g03_*`, `g05_*`, `kimi_*`, `w2_*`, `w3_*`, `w40_*`, and `secret_*` are the worked examples of the refusal surface.

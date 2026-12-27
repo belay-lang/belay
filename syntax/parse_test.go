@@ -1273,3 +1273,33 @@ rows Entry {
 		t.Fatalf("Entry fields = %#v, want name: String + the plain field `key`", entry)
 	}
 }
+
+// TestParsePrefixQuestionNullableHint pins consumer-feedback I5's first
+// counter-example: a prefix-`?` on a type position (`-> ?String`) is E_PARSE,
+// but the generic "expected a type" taught nothing — the dedicated hint names
+// the exact trailing spelling so the repair is one edit (`Secret<String>?` is
+// legal, the marker TRAILS a type; the nullable marker is a rows-record
+// surface only, never a standalone type).
+func TestParsePrefixQuestionNullableHint(t *testing.T) {
+	_, err := syntax.Parse("qprefix.belay", []byte("fn f() -> ?String {}\n"))
+	if err == nil {
+		t.Fatal("prefix-`?` must fail to parse")
+	}
+	e, ok := err.(*belayerr.Err)
+	if !ok {
+		t.Fatalf("error type = %T, want *belayerr.Err", err)
+	}
+	if e.Code != belayerr.EParse {
+		t.Errorf("code = %s, want %s", e.Code, belayerr.EParse)
+	}
+	joined := e.Msg + " " + strings.Join(e.Hints, "\n")
+	for _, want := range []string{
+		"the nullable marker `?` trails a type",
+		"`Secret<String>?` is legal",
+		"`?Secret<String>` is not",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("diagnostic missing %q:\n%s", want, joined)
+		}
+	}
+}

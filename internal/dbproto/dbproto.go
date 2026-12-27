@@ -545,7 +545,7 @@ func ErrorSecretFieldNotString(name, t string) string {
 // fields still envelope. The env name is dbseal.EnvKey, kept literal because
 // dbseal imports this package (the layering runs vocabulary-first).
 func ErrorSecretFieldNoKey(table, field string) string {
-	return "declare: table " + strconv.Quote(table) + " declares the Secret field " + strconv.Quote(field) + " but the foreign was started with no seal key; a keyless plaintext foreign cannot store a Secret field — deliver BELAY_DB_SEAL_KEY (the fields-only mode) or remove the Secret<String> field"
+	return "declare: table " + strconv.Quote(table) + " declares the Secret field " + strconv.Quote(field) + " but the foreign was started with no seal key; a keyless plaintext foreign cannot store a Secret field — run `belay secrets init` to provision the db key (the fields-only mode; the key rides the spawn env as BELAY_DB_SEAL_KEY) or remove the Secret<String> field"
 }
 
 // ---------------------------------------------------------------------------
