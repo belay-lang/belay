@@ -197,10 +197,11 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int)
 	params := paramFlag{}
 	fs.Var(params, "param", "route parameter: name=value (repeatable)")
 	jsonBodyFlag := fs.String("json-body", "", "JSON body for a route declaring `body Schema` (raw JSON object, e.g. '{\"name\":\"ada\"}')")
+	bodyFileFlag := fs.String("body-file", "", "JSON body for a route declaring `body Schema`, read from FILE (record-surface R14: the body rides one file-fed call, so the argv ceiling does not apply; one MiB body cap still holds)")
 	eventsPath := fs.String("events", "", "the gym's event input for runloops — the trace is replayed deterministically; Shutdown is injected at the end if absent")
 	secretsKeyFile := fs.String("secrets-key-file", "", secretsKeyFileHelp)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: belay run [--world NAME] [--fs-real] [--seed N] [--fuel N] [--foreign NAME=path]... [--db-path PATH] [--no-enforce] [--foreign-timeout 5s] [--events FILE] [--secrets-key-file FILE] [--route 'METHOD /path' [--param name=value]... [--json-body JSON]] <source>  (- names stdin)\n")
+		fmt.Fprint(fs.Output(), "usage: belay run [--world NAME] [--fs-real] [--seed N] [--fuel N] [--foreign NAME=path]... [--db-path PATH] [--no-enforce] [--foreign-timeout 5s] [--events FILE] [--secrets-key-file FILE] [--route 'METHOD /path' [--param name=value]... [--json-body JSON | --body-file FILE]] <source>  (- names stdin)\n")
 	}
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -226,6 +227,28 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int)
 	} else if *jsonBodyFlag != "" {
 		fmt.Fprintln(stderr, "belay run: --json-body needs --route 'METHOD /path'")
 		return 2
+	} else if *bodyFileFlag != "" {
+		fmt.Fprintln(stderr, "belay run: --body-file needs --route 'METHOD /path'")
+		return 2
+	}
+	// R14: one route call takes one body. `--json-body` (the argv form) and
+	// `--body-file` (the file-fed form) are two spellings of the same channel,
+	// so they are mutually exclusive; `--param` is a different channel and
+	// composes with either.
+	if *jsonBodyFlag != "" && *bodyFileFlag != "" {
+		fmt.Fprintln(stderr, "belay run: --json-body and --body-file are mutually exclusive: one route call takes one body")
+		return 2
+	}
+	// The file-fed body is read up front, so a missing or oversized file is a
+	// usage defect reported before any run work, never a mid-dispatch surprise.
+	var bodyFileData []byte
+	if *bodyFileFlag != "" {
+		data, rerr := readBodyFile(*bodyFileFlag)
+		if rerr != nil {
+			fmt.Fprintf(stderr, "belay run: --body-file %s: %v\n", *bodyFileFlag, rerr)
+			return 2
+		}
+		bodyFileData = data
 	}
 	if *foreignTimeout <= 0 {
 		fmt.Fprintln(stderr, "belay run: --foreign-timeout must be positive")
@@ -691,7 +714,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int)
 		// outcome: no dispatch is layered on top of a failed run.
 		if code == 0 && *routeSpec != "" {
 			rcode, rexhausted := dispatchRunRoute(interp.New(prog, gym, interp.Options{Fuel: *fuel}),
-				prog, routeMethod, routePath, params, *jsonBodyFlag, stdout, stderr)
+				prog, routeMethod, routePath, params, *jsonBodyFlag, string(bodyFileData), stdout, stderr)
 			if rexhausted {
 				fuelExhausted = true
 			}
@@ -711,7 +734,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int)
 	}
 
 	if *routeSpec != "" {
-		rcode, rexhausted := dispatchRunRoute(in, prog, routeMethod, routePath, params, *jsonBodyFlag, stdout, stderr)
+		rcode, rexhausted := dispatchRunRoute(in, prog, routeMethod, routePath, params, *jsonBodyFlag, string(bodyFileData), stdout, stderr)
 		if rexhausted {
 			fuelExhausted = true
 		}
@@ -847,12 +870,15 @@ func runRunloopTrace(in *interp.Interp, prog *interp.Program, baseDir, eventsPat
 }
 
 // dispatchRunRoute is the shared route-dispatch body of the run door: the
-// route lookup, the --json-body decode, the authenticated dispatch, and the
-// mapped-response rendering with its exit codes. The plain path and the
-// composed runloop path (a route dispatched after the loop's replay settles)
-// both go through it, so the two surfaces cannot drift. It reports whether a
-// fuel exhaustion caused the failure, matching the loop path's telemetry.
-func dispatchRunRoute(in *interp.Interp, prog *interp.Program, routeMethod, routePath string, params map[string]string, jsonBodyFlag string, stdout, stderr io.Writer) (code int, fuelExhausted bool) {
+// route lookup, the --json-body / --body-file decode, the authenticated
+// dispatch, and the mapped-response rendering with its exit codes. The plain
+// path and the composed runloop path (a route dispatched after the loop's
+// replay settles) both go through it, so the two surfaces cannot drift. It
+// reports whether a fuel exhaustion caused the failure, matching the loop
+// path's telemetry. Exactly one of jsonBodyFlag (the argv form) or
+// bodyFileContent (the file-fed form, already read and bounded) is set; the
+// decode and binder are the same either way — only the ingress differs.
+func dispatchRunRoute(in *interp.Interp, prog *interp.Program, routeMethod, routePath string, params map[string]string, jsonBodyFlag, bodyFileContent string, stdout, stderr io.Writer) (code int, fuelExhausted bool) {
 	rt := prog.Route(routeMethod, routePath)
 	if rt == nil {
 		hints := []string{"pass `--route 'METHOD /path'` naming a declared route"}
@@ -866,14 +892,18 @@ func dispatchRunRoute(in *interp.Interp, prog *interp.Program, routeMethod, rout
 		return 2, false
 	}
 	var jsonBody *interp.JSONValue
-	if jsonBodyFlag != "" {
+	if jsonBodyFlag != "" || bodyFileContent != "" {
+		raw, bodySrc := jsonBodyFlag, "--json-body"
+		if bodyFileContent != "" {
+			raw, bodySrc = bodyFileContent, "--body-file"
+		}
 		if rt.BodyType == nil {
-			fmt.Fprintf(stderr, "belay run: route %s does not declare a `body`; --json-body is only for JSON routes\n", rt.Label())
+			fmt.Fprintf(stderr, "belay run: route %s does not declare a `body`; %s is only for JSON routes\n", rt.Label(), bodySrc)
 			return 2, false
 		}
-		body, derr := decodeJSONBodyBytes([]byte(jsonBodyFlag))
+		body, derr := decodeJSONBodyBytes([]byte(raw))
 		if derr != nil {
-			fmt.Fprintf(stderr, "belay run: --json-body: %v\n", derr)
+			fmt.Fprintf(stderr, "belay run: %s: %v\n", bodySrc, derr)
 			return 2, false
 		}
 		jsonBody = &body
@@ -915,6 +945,37 @@ func dispatchRunRoute(in *interp.Interp, prog *interp.Program, routeMethod, rout
 		return 1, false
 	}
 	return 0, false
+}
+
+// readBodyFile reads the R14 file-fed route body. The bound is the same one
+// MiB cap the serve door applies to a JSON body (serveMaxJSONBytes): a larger
+// file is refused with the PayloadTooLarge class before it is buffered — a
+// body is never read without a bound, on any ingress. The argv ceiling
+// (MAX_ARG_STRLEN) is exactly what this form exists to sidestep; the body cap
+// is not, so it still holds.
+func readBodyFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > serveMaxJSONBytes {
+		return nil, fmt.Errorf("the body file is %d bytes; one body call is capped at %d (PayloadTooLarge)", fi.Size(), serveMaxJSONBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, serveMaxJSONBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	// The stat/read race guard: a file that grew between Stat and Read is
+	// refused by the same class, never truncated silently.
+	if len(data) > serveMaxJSONBytes {
+		return nil, fmt.Errorf("the body file is over %d bytes (PayloadTooLarge)", serveMaxJSONBytes)
+	}
+	return data, nil
 }
 
 // readRunloopEvents parses the gym's JSONL trace. Each non-blank line is one

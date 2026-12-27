@@ -3981,7 +3981,15 @@ fields that are not body fields.
 
 **The CLI surface.** `belay run --route 'POST /claims' --json-body '{"name":
 "ada","value":7}'` is deterministic and byte-identical for the same input; it
-uses the same binder as the socket. The four request classes are:
+uses the same binder as the socket. The file-fed spelling
+`--body-file <path>` (record-surface §14 R14) reads the same body from a file:
+`--json-body` rides argv, and exec's 128KB `MAX_ARG_STRLEN` ceiling applies per
+body call (empirically 123KB OK / 254KB E2BIG), so a body near or past that
+band is file-fed — the whole file rides ONE body call, under the same one MiB
+body cap (a larger file is refused with the `PayloadTooLarge` class before it
+is buffered). The two spellings are mutually exclusive: one route call takes
+one body; `--param` is a different channel and composes with either. The four
+request classes are:
 
 | Class | Status | Public code |
 |---|---|---|

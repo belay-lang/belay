@@ -944,3 +944,20 @@ instead of argv, after which chunking disappears for file-sized payloads.
 Mechanical-ish; lower priority than R13 (the interim chunking works). The
 egress sibling (the bulk framing, §2/§5) landed; the ingress framing is this
 rider.
+
+> **STATUS (2026-12-27): R14 LANDED — THE RIDER QUEUE IS EMPTY.** R13 landed
+> at `10395ac` (scoped keyed deletes); R14 landed in the commit that carries
+> this note (the exact hash is the repo log's `run-door body-file` commit).
+> The landing: `belay run --body-file <path>` reads the route body from a
+> file — the 128KB `MAX_ARG_STRLEN` argv ceiling no longer applies to the
+> body ingress, so a file-sized payload rides ONE body call; the one MiB body
+> cap survives on any ingress (a larger file is refused with the
+> `PayloadTooLarge` class before it is buffered — a body is never read
+> without a bound); the two spellings are mutually exclusive (one route call
+> takes one body), `--param` composes with either. Pins:
+> `cmd/belay/run_body_file_test.go` (200KB file-fed body succeeds where argv
+> would E2BIG; byte-identical stdout across the two spellings; the
+> file-not-found, over-cap, mutual-exclusion, needs-route, no-body-route,
+> and malformed-JSON refusals). The E2BIG arm itself is exec-level
+> (123KB OK / 254KB E2BIG — the empirical record stays in the findings
+> ledger; the in-process suite cannot cross `MAX_ARG_STRLEN`).
