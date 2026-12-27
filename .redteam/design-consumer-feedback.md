@@ -1,0 +1,346 @@
+# Design — the consumer-feedback arc (six rulings, 2026-12-24/25)
+
+> **Status:** designed 2026-12-26, build-planned, NOT built. **Designer:** `agent:implementation-specialist` (deepseek-v4-pro). **Repo state at design:** `main` @ `33a9bee` (HEAD past `b7e7aa2`; `33a9bee` is the V-ruling commit `redteam: the verification concerns resolved and measured`). The consumer-feedback arc follows the merged line.
+>
+> This document is the design the flash lanes execute. It is read top-to-bottom; §11 is the build plan (the storage-arc §7 standard), the definition-of-done is at the foot of §11.
+
+---
+
+## §0. The rulings, verbatim-in-intent
+
+The six rulings from the owner's 2026-12-24/25 design conversation (this arc's inputs; the findings ledger's dogfood lines are the receipts). Restated in intent, not reworded past meaning:
+
+1. **R12 first: bulk keyed mutation.** `upsert_for(p, [r…])` and `delete_for_key(p, [k…])` take collections riding I3's chunked transaction (per-call-ID, all-or-nothing, the rollback naming the record). Each row's conflict resolution is the existing native `ON CONFLICT`. **The E2BIG ingress is SUBSUMED** — records are data; the bulk path is the answer; `--param`'s 128KB limit becomes a documented non-issue with the bulk path named as the answer for big records.
+2. **The taint predicates: POLYMORPHISM, not a sanitize verb.** The owner applied the one-idiom rule — "not both". The reachability analysis: agents reach for plain `contains` first; the polymorphism makes the first instinct work; a sanitize verb is a taught step whose general form is the dangerous unescape path. **`contains` accepts `Tainted` receivers/arguments** (the `Bool` result carries no content — comparisons on tainted data produce untainted booleans; the classic taint-model property). **`contains_fold`** rides as the case-insensitive predicate form. **`.html()` stays the output-seam consumption** (escaping IS the enforcement for things that render). A `sanitize` verb is DEFERRED (recorded: its general form is the dangerous unescape path; designed only if a reviewed-consumption case appears).
+3. **`max_by`/`min_by` accept String values** (lexicographic order, documented; ISO dates order chronologically as strings — the indexer's brief verb becomes one call). **`sum_by`/`avg_by` keep refusing Strings** (`E_AGG_TYPE` stays — summing strings is meaningless). The family rule becomes **"each verb states its domain."**
+4. **The collections: the consumer set now.** `sort_by` + descending sort + `tail`/`slice` (two consumers' need: the timeline/pagination). **Fold gets its PROPER DESIGN but is NOT built** — the owner's ruling "do the proper design for B": a built-in fold as a controlled recursion primitive, its termination semantics, its relationship to the 256-cap recursion and the runloop; the design section stands as the executed design when scheduled.
+5. **The diagnostics audit: FULL.** Every E-code (~80) audited against the standard **"names the repair"** (`E_HAS_GUARD`/`E_SECRET_LEAK` set the bar — "they let a lane repair without guessing"). The counter-examples fixed (prefix-`?` → the hint toward the trailing spelling; `--world demo` for secrets → the error names the real problem; `E_SECRET_MISSING`'s exit-code mismatch (docs 4, run 1) reconciled; the child refusals pointing at `BELAY_DB_SEAL_KEY` → pointing at `belay secrets init`). **The standard documented as the rule for new codes** (the diagnostics block carries it).
+6. **Part B's rest: the gate audit + the pattern docs.** The populated-row gate audit (every corpus family checked for populated coverage — "an empty-set smoke does not run the per-row branch" generalized into an audit). **The dual-compare pattern documented as a house pattern** (pre-drift + post-convergence around every derived-store rebuild — the indexer proved it; named in the docs).
+
+The ruling record was filed to the vault (`obsidian finding ... --kind spec`) as part of this arc's close — see the commit body.
+
+---
+
+## §1. The consumer-feedback inventory
+
+The friction list, consolidated from the four perspectives and the findings ledger. Each item carries its receipt (the perspective that surfaced it, the ledger line). These are the *general* needs; the indexer is a witness, never the spec (the agnosticism rule).
+
+| # | Friction | General need | Receipt |
+| --- | --- | --- | --- |
+| 1 | **The taint seam.** `Tainted<String>` cannot reach `String.contains` or `String.lower`; only `.html()` consumes taint, and it entity-escapes `<> & " '`, so the search filter had to `.html()` both needle and haystack (with a documented `&amp;` literal-entity false positive). | A taint-consuming *predicate* whose `Bool` result carries no content — comparisons on tainted data produce untainted booleans. | perspective `agent-deepseek-v4-pro-2026-12-26.md` (Friction 1); ledger 446 |
+| 2 | **The grouped aggregates are Int-only.** `max_by`/`min_by` over a String date (`E_AGG_TYPE: value must be Int`) — "latest date per topic" impossible as one call. | `min`/`max` over the Ordered domain (String's byte-lexicographic `<` is already pinned by EG-3). | ledger 443; perspective `agent-deepseek-v4-pro-2026-12-25.md` (Friction 1) |
+| 3 | **The collection family has no fold/sort_by/descending/tail/slice.** No descending sort, no keyed sort, no `List` tail/slice, no fold/reduce, no zip; recursion capped at 256 with no decreases measure. | A keyed/descending sort and a windowing pair (tail/slice) for pagination; a controlled fold primitive. | ledger 444; perspective `agent-deepseek-v4-pro-2026-12-25.md` (Friction 2) |
+| 4 | **No list form for `upsert_for`.** `insert_for` has the bulk collection form; `upsert_for` does not — an idempotent rebuild cannot converge at bulk speed (falls back to per-line `upsert_for`). | The bulk collection form on the *keyed REPLACE* verb, riding the same chunked transaction. | ledger 438, 446; perspective `agent-deepseek-v4-pro-2026-12-26.md` (Friction 4) |
+| 5 | **The diagnostics counter-examples.** (a) prefix-`?` → generic `E_PARSE` with no hint toward the trailing spelling; (b) `--world demo` default makes `secrets.NAME` fail as a misleading `E_UNMATCHED_WORD`; (c) `E_SECRET_MISSING` docs exit 4 vs run-door exit 1; (d) the child refusals point at `BELAY_DB_SEAL_KEY` instead of `belay secrets init`. | Every E-code names the repair (the `E_HAS_GUARD`/`E_SECRET_LEAK` bar). | ledger 236 (a/b/c/d/f); perspective `agent-hy4-flash-2026-12-25.md` (Friction) |
+| 6 | **The E2BIG argv ingress.** `belay run --param` rides argv (Linux `MAX_ARG_STRLEN` 128KB); a 146KB record failed `E2BIG` mid-ingest. | Large-payload ingress by a first-class channel — the bulk path (records are data). | ledger 441; perspective `agent-deepseek-v4-pro-2026-12-25.md` (What didn't) |
+| 7 | **The docs gap.** `belay run` refuses trusted foreigns outside a git repo ("no repository root — no human-owned grant boundary") by design but undocumented. | Documented honest limit. | ledger 439 |
+| 8 | **The gate gap.** An empty-set smoke does not run the per-row branch — `GET /status` shipped check-green with a `when`-without-`else` that trips `E_RUNTIME` on any populated table. | Every corpus family has a populated-row case alongside the empty set. | ledger 238, 239; perspective `agent-hy4-flash-2026-12-25.md` (What didn't) |
+
+Inventory notes: items 1–4 are language-surface needs (rulings 2, 3, 4, 1 respectively); item 5 is the diagnostics audit (ruling 5); item 6 is subsumed by ruling 1; item 7 is a docs close-out folded into the arc's tail; item 8 is the gate audit (ruling 6). The dual-compare pattern (ledger 440, ratified 2026-12-26) is ruling 6's second half.
+
+---
+
+## §2. R12 — bulk keyed mutation (`upsert_for`/`delete_for_key` take collections)
+
+**The gap.** `insert_for` is the only verb with a collection form (`insert_for(p, row: Row | List<Row>)`, BUILTINS.md:181; the chunked per-call-ID transaction, design-record-surface §2). The keyed verbs are single: `upsert_for(p, row: Row) -> Result<Row, DbError>` (BUILTINS.md:195) and `delete_for_key(p, key) -> Result<Unit, DbError>` (BUILTINS.md:180). An idempotent rebuild (upsert-by-key + delete-gone-keys) cannot converge at bulk speed.
+
+**The design — collections on the keyed verbs, riding the landed machinery.**
+
+- `upsert_for(p, row: Row | List<Row>) -> Result<Row | List<Row>, DbError>` — the mirror of `insert_for`'s collection form, byte-for-byte the same signature shape. The single-row form is the degenerate one-element case (the one-idiom rule already establishes: per-row IS the one-element collection form — no second verb, no second spelling).
+- `delete_for_key(p, key: K | List<K>) -> Result<Unit, DbError>` — `K` is the key field's type (String today; composite keys are the recorded relaxation, still single-shipped). The result stays `Unit` all-or-nothing: the bulk delete either removes every key in the call or rolls the whole call back — there is no partial-delete success to report (a `count` result would be a lie under all-or-nothing).
+
+**The mechanics — reuse I3's chunked transaction verbatim.**
+
+- Both ride the existing bulk framing: `mintBatch()` (one call-ID from the set-wide allocator), `chunkBulkRows`'s measured-size packing (1 MiB frames, never a fixed row count), the wire's `Rows`/`Batch`/`Final` envelope, and the child's per-call-ID cross-frame transaction that commits on the `Final` frame. `upsert_for` reuses `OpUpsertFor` with the same `Rows` collection the bulk insert carries. `delete_for_key` extends the op with a `Keys []Value` field (the scalar key's collection form) riding the same `Batch`/`Final` framing — one new field on an existing op, no new op, no wire version bump.
+- **Each row's conflict resolution is unchanged**: the child's existing native-atomic `ON CONFLICT` (insert-or-REPLACE-ALL-FIELDS by the key, the record-surface §4 ruling — never check-then-act, never merge). The bulk form changes only *how many rows one call carries*, never *how a single row's conflict resolves*.
+- **All-or-nothing, the rollback naming the record.** Any failing record rolls the whole call back and the refusal names the batch-relative record (or key) — the child's existing bulk-transaction unit + parity surface generalizes from insert to upsert/delete; the sandbox's `BulkInsertFor`-twin (`BulkUpsertFor`/`BulkDeleteForKey`) is trivially atomic (no pre-validated list can half-apply).
+
+**The E2BIG subsumption.** The 146KB-`E2BIG` ingress (ledger 441) is *not* a new transport channel. It is the argv ceiling of the one-shot `--param` route channel (`cmd/belay/run.go` — `--param` binds route parameters through argv, capped by `MAX_ARG_STRLEN`). The ruling: **records are data** — a big record belongs on the data plane, not on the route-parameter channel. The bulk keyed surface is the answer: the indexer's ingest (and any consumer's big-record write) rides `upsert_for(p, [r…])` through the foreign's audited op stream, whose per-call payload is bounded by the 1 MiB chunking, not by argv. **The documented disposition**: `--param`'s 128KB limit stays *documented* as the honest one-shot-channel bound, with the bulk path named in the same breath as the answer for records above it. No argv channel is widened; no second ingress verb is added (that would be a competing idiom for "get a big record in").
+
+**The family rule.** The three mutating verbs' signatures now read `Row | List<Row>` (insert, upsert) and `K | List<K>` (delete-by-key), one spelling per job, the degenerate case covered by the general form — the one-idiom discipline the record-surface arc's I6 eviction already enforced for the scaffold's seed route.
+
+---
+
+## §3. R2 — the taint predicates: polymorphism, not a sanitize verb
+
+**The gap.** The search filter (`recall search`) needed `term.contains(...)` on a tainted needle over a tainted haystack, case-insensitively. The checker refuses it: `Tainted<String>` is *not* `String` (`isStringType`, check/check.go — "taint keeps its wrapper property, so a tainted value never silently resolves built-in receiver methods"). The only taint-consuming String verb is `.html()`, which entity-escapes — so the lane `.html()`ed both sides, an escaping-workaround that changes the comparison semantics (`&amp;` vs `&`).
+
+**The reachability analysis (the ruling's why).** Agents reach for plain `contains` *first* — it is the verb the need names. The current state makes that first instinct fail and teaches a second, non-obvious step (`.html()` as a *comparison* decontaminator) whose *general form* — a verb that strips taint and returns content — is exactly the dangerous unescape path. The fix is not a new `sanitize` verb (the one-idiom rule: "not both"; a sanitize verb is the taught step whose general form is the injection seam). The fix is to make the first instinct work.
+
+**The design — the predicate family accepts taint; the `Bool` result carries no content.**
+
+- **`String.contains(String) -> Bool`** (BUILTINS.md:88, `strings.Contains`, byte-exact) accepts a `Tainted` receiver and a `Tainted` argument. The result is an untainted `Bool` — `Bool` carries no content, so no taint can cross the seam. This is the classic taint-model property already stated for `==`/`!=` (check/check.go:1642: "comparison is not a sink: a tainted value may be compared with its clean payload without decontaminating it"). `contains` is a comparison; it joins that property.
+- **`String.contains_fold(String) -> Bool`** is the new case-insensitive predicate. ASCII case-folding (`mapASCII`, interp/strmethods.go — the same fold `lower`/`upper` already use) applied to *both* needle and haystack for one comparison, without allocating a new receiver (the "no allocation" contract a predicate can promise; unlike `.lower()`-then-`.contains()` which materializes two lowered strings and *still* wouldn't type-check today because `.lower()` refuses taint). It is the *folded predicate*, not a second general idiom — the case-insensitive search is a named consumer need, and the verb states its domain (ASCII case-fold, byte-exact after folding).
+- **`.html()` stays the output-seam consumption.** Escaping IS the enforcement for things that *render*: `.html()` remains the only taint-consuming verb that returns *content*, and that content is the escaped form. The seam splits cleanly: **predicates** (return `Bool`, no content — `contains`, `contains_fold`, and by the same property `starts_with`/`ends_with`) accept taint freely; **the render seam** (`.html()`) is where taint becomes content, and only as escaped content.
+
+**The mechanics.** The checker's method-resolution already special-cases the comparison operators. The predicate family gets the same treatment at the `String`-method dispatch: when the receiver (or a `String` argument) is `Tainted`, the predicate resolves against the payload, the `Bool` result is clean, and the taint source is *not* propagated. The static rule generalizes the existing `==`/`!=` property; the runtime is unchanged (taint is erased at run time; `strings.Contains`/`mapASCII` already operate on the underlying bytes). The C tier lowers `contains_fold` beside `contains` (the `bel_str_*` family), byte-identical.
+
+**The deferred `sanitize`.** Recorded, not designed: a `sanitize` verb's general form is the dangerous unescape path — a verb that strips taint and returns *content* is the injection seam taint tracking exists to close. It is designed *only* if a reviewed-consumption case appears (a consumer that needs to render a tainted value *without* escaping, which `.html()`'s contract forbids by design). Until then the language has no unescape path, and the search filter compiles with `contains`/`contains_fold` alone.
+
+---
+
+## §4. R3 — `max_by`/`min_by` accept String values
+
+**The gap.** The grouped-aggregate family (`count_by_for`/`sum_by_for`/`avg_by_for`/`min_by_for`/`max_by_for`, and the table-scoped `count_by`/…/`max_by`) holds the folded value field to `Int` (`checkAggSchema`, check/scope.go:1185 — a non-Int value field is `E_AGG_TYPE: value must be Int`). "Latest date per topic" — a `max_by` over a String date — is refused.
+
+**The design — the Ordered domain for the *extreme* pair, Int-only for the *arithmetic* pair.**
+
+- **`max_by`/`min_by` accept String values.** String already has a pinned byte-lexicographic `<` (the `Ordered` fragment, EG-3 — `impl Ordered for String`, check/check.go:1623, and the scalar `min`/`max` free functions already range over Int and String). ISO-8601 dates order chronologically as strings — so the indexer's brief verb ("latest date per topic") becomes *one call*: `db.max_by_for(p, .topic, .date) -> Map<String, String>`. The runtime's aggregate fold already skips absent rows and already compares via the shared key-compare path (`keyCompare`, the same path `List.min`/`List.max`/`List.sort` use over String).
+- **`sum_by`/`avg_by` keep refusing Strings.** Summing (and averaging) strings is meaningless; `E_AGG_TYPE` stays for those two. The split is principled, not accidental: *extreme* selection is a comparison (the Ordered domain); *arithmetic* is a numeric operation (the Int domain, with Decimal the recorded follow-on when the numeric pair ships).
+- **The family rule — "each verb states its domain."** No verb's accepted value field is inherited from the family's least common denominator; each of the five grouped aggregates names the domain it folds over: `count_by` (any value field — it counts rows), `min_by`/`max_by` (Ordered: Int or String), `sum_by`/`avg_by` (Int). The rule is stated in the aggregate's docs and enforced by `checkAggSchema`'s per-method split.
+
+**The mechanics.** `checkAggSchema` splits the value-field check on the method name: `min_by`/`max_by` (and the scalar table-scoped `min`/`max`) accept `Int` *or* `String`; `sum_by`/`avg_by` keep `Int`-only. The return type of `min_by`/`max_by` over a String field is `Map<String, String>` (the group key → the String extreme); over an Int field it stays `Map<String, Int>`. The E_AGG_TYPE message, when it *does* fire (a `sum_by` over String, or a `min_by` over a non-Ordered field), names the verb's domain — not the family's.
+
+---
+
+## §5. R4 — the collections (`sort_by`, descending, `tail`/`slice`) + the fold design
+
+### §5.1 The consumer set (built now)
+
+**The gap.** The collection family is verb-complete for membership/concat/sort/merge, but lacks the *windowing* tier two consumers need (timeline/pagination): no descending sort, no keyed sort, no `List` tail/slice (ledger 444). `List.sort` exists, ascending, over the directly-Ordered element (`builtins.go` `{Recv: List, Name: "sort"}`).
+
+**The design — four verbs, each stating its domain.**
+
+- **`List<T>.sort_by(f: T -> K) -> List<T>`** where `K : Ordered` — the keyed sort. Sort `List<T>` by a projection function (a key selector), stable, ascending. This is the general form the timeline needs (sort records by a date field); `sort` stays the directly-Ordered form.
+- **`List<T>.sort_desc() -> List<T>`** (for directly-`Ordered` elements) and **`List<T>.sort_by_desc(f: T -> K) -> List<T>`** — the descending pair. One spelling per direction; no boolean `direction` flag (a flag is the boolean-trap: `sort_by(f, true)` does not name what it does — "each verb states its domain").
+- **`List<T>.tail(n: Int) -> List<T>`** — the last `n` elements (the "latest N" timeline). `n` clamps at the list length (an over-request is the whole list, not an error — the honest read of "give me the most recent N").
+- **`List<T>.slice(start: Int, n: Int) -> Result<List<T>, LookupError>`** — the pagination window (`start`-indexed, `n` long). An out-of-range `start` is the `LookupError` Result (the `get`/`first` M16 precedent: data-dependent lookup is an expected failure, not a crash); `n` clamps at the remainder.
+
+The mechanics ride the existing collection dispatch (`callCollection`, interp/collections.go) and the pinned stable-sort (`sort.SliceStable` + `keyCompare`); `sort_by`/`sort_by_desc` add the projection application per element before the comparison. The C tier's `bel_collection_call` grows the four cases beside `sort`; the differential suite pins byte-identity.
+
+### §5.2 The fold design (DESIGNED, DEFERRED — the owner's "do the proper design for B")
+
+**The tension named.** User recursion is capped at depth 256 with no shipped decreases measure — the honest bound that makes unbounded user recursion a refused shape, not a runtime loop. A *fold* is exactly the "controlled recursion" that the cap refuses: a single-pass, structural recursion whose termination is the *list shrinking*, not a checker-proven decreases measure. A built-in fold is the safe way to hand the consumer a recursion primitive without opening the dangerous general recursion path.
+
+**The design — fold as a controlled recursion primitive.**
+
+- **`List<T>.fold(init: A, f: A -> T -> A) -> A`** — left fold; `f` is the step (`acc` → `x` → new `acc`). Curried step signature (two single-argument applications) matches the language's function shape; no variadic magic.
+- **Termination is structural, not measured.** The fold's recursion is the *list* recursion: it walks the receiver once, left-to-right, and the walk is the termination proof (the list is finite; each step consumes an element). It is *not* subject to the 256-depth recursion cap — the cap governs *user-written* recursion, which has no structural termination the checker can see. Fold's termination is visible by construction, which is precisely why it is safe to ship as a primitive where user recursion stays capped.
+- **Its relationship to the 256-cap and fuel.** Fold is NOT capped by the recursion depth (it is a primitive loop, the comprehension/join tier), but it IS metered by fuel: one fuel tick per element (the comprehension's `tick` precedent, interp/collections.go), so a fold over a large list is an economic question (the caller's loop-fuel), never a stack question. The 256-cap is untouched; the two mechanisms are orthogonal — depth governs *user* recursion, fuel governs *loop-shaped* evaluation (comprehension, join, fold).
+- **Its relationship to the runloop.** Fold is a *pure value-producing* fold: it produces a value, it cannot perform effects, it has no authority, no state machine, no trace. The runloop is the *effectful* primitive — the authority-boundary, event-sourced, state-by-replay loop. They do not overlap: fold is "reduce a list to a value"; the runloop is "fold *time* into *state* under authority". Fold deliberately offers neither capability arguments nor effects, so it can never become a smuggled runloop.
+- **Why deferred, not built.** The two consumers' stated needs (timeline/pagination) are met by `sort_by`/`descending`/`tail`/`slice` (§5.1). Fold's first honest consumer is a *single-pass aggregation over a derived key* that no verb family covers — not yet on file from a live lane. The owner's ruling: "do the proper design for B" — the design above IS the executed design; it is built the increment a consumer names it. Nothing in this arc blocks it (the family rule and the fuel/tick contract are already the fold's host).
+
+---
+
+## §6. R5 (Part B) — the diagnostics standard + the full audit method
+
+**The bar.** `E_HAS_GUARD` and `E_SECRET_LEAK` are the reference: they name the *repair*, not just the fault — a lane repairs without guessing (ledger 236/437; the hy4-flash perspective rates them teaching-quality). The audit audits *every* E-code (~80, errors/errors.go + the generated DIAGNOSTICS.md) against that bar.
+
+**The standard — "names the repair" (documented as the rule for new codes).** A diagnostic is at the bar when a lane reading it, with no other context, can state the next action. The components: (1) the *fault* in the value's own terms (what is wrong, where); (2) the *repair* as a concrete action — a spelling, a verb, a command — never just "invalid"; (3) the *hint* list carrying the repair when the one-line message cannot. The counter-examples are the ones that stop short of (2):
+
+| Counter-example | The failure | The repair (the audit's fix) | Receipt |
+| --- | --- | --- | --- |
+| prefix-`?` on a nullable type | generic `E_PARSE`, no hint toward the trailing spelling | the `?` hint names the trailing spelling (`Secret<String>?` is legal; `?Secret<String>` is not) | ledger 236b |
+| `--world demo` default for secrets | `secrets.NAME` fails `E_UNMATCHED_WORD` (misleading) until `--world local` | the error names the real problem (the demo world has no secrets store) rather than the symbol | ledger 236c |
+| `E_SECRET_MISSING` exit mismatch | docs say exit 4, the run door exits 1 | reconcile to ONE exit class (the run door's `return 1` — a secret/store refusal is the run's first output and the unlock refusals already exit 1), the docs and the exit-class registry made to agree | ledger 236d |
+| child refusals → `BELAY_DB_SEAL_KEY` | points at a spawn-env detail, not the actionable surface | point at `belay secrets init` (the human repair); the env name stays a technical note, not the lead | ledger 236f |
+
+**The audit method.** For each E-code in the registry: read the builder, the message text, the hints, and the exit class; score against the bar; every shortfall is either (a) fixed in the same increment (message/hint/exit-class edit + the diagnostic's fixture re-pin), or (b) recorded with the reason it cannot name a repair (a genuinely opaque failure — e.g. a compiler-bug marker that *should* be opaque). The audit's output is a table in this document's increment close + the regen'd DIAGNOSTICS.md. **The exit-class reconciliation is part of the audit**, not a separate task: every code's stated exit class is verified against the door that emits it (`cmd/belay/run.go`'s returns, `main.go`'s class map), and a mismatch is a finding.
+
+**The standard lives in the diagnostics block.** `docs/agent/blocks/checker.md` (or a new `diagnostics` block, the increment decides) carries the "names the repair" rule as the *rule for new codes*: a new E-code that does not name its repair does not land — the review is the same bar the audit applies retroactively.
+
+---
+
+## §7. R6 (Part B) — the gate standard + the audit method, and the dual-compare pattern
+
+### §7.1 The gate standard — populated-row coverage
+
+**The bar.** An empty-set smoke does not run the per-row branch (ledger 239 — `GET /status` shipped check-green with a `when`-without-`else` that trips `E_RUNTIME` "when fell through" on *any populated table*; caught only after a populated-row regression gate was added). The generalized rule: **every route/loop/fold that branches per-row has a populated-row case in its corpus fixture — the empty set is the control, not the coverage.**
+
+**The audit method.** Walk the corpus (`testdata/redteam/`), family by family (the `g01_*`, `g03_*`, `g05_*`, `kimi_*`, `w2_*`, `w3_*`, `w40_*`, `secret_*`, `bulk_*`, `nullable_*`, `upsert_*`, `key_*`, `kind_*`, `db_*`, `pg_*` families), and for every fixture whose body has a per-row branch (`when … has(…)`, an aggregate fold, a `rows_for`/comprehension over a possibly-populated set), check that it either seeds a populated row *or* is a declared empty-set control. A per-row branch with no populated case is a gap; the increment adds the populated seed + the `.belay.expect` re-pin. The audit's output is the gap table in the increment close.
+
+### §7.2 The dual-compare pattern (documented as a house pattern)
+
+**The pattern (the indexer proved it — ledger 440, ratified 2026-12-26).** Every derived-store rebuild is wrapped in two compares: a **pre-ingest drift check** (before the write, against the source-of-truth — this is where divergence is *detected*), and a **post-ingest convergence proof** (after the write — 0 changed / 0 extra / 0 missing). The reasoning is load-bearing: a correct upsert-REPLACE makes a post-ingest compare *always clean*, so drift must be detected *before* ingest — the pre-drift check is the mutation-catch's home, the post-convergence proof is the rebuild's *receipt*, never its detection.
+
+**Where it lives.** Documented in the docs (a `docs/` pattern note + a pointer from the db block's V-2 paragraph, which already names the rebuild-compare contract) as a *house pattern*: the pre-drift + post-convergence pair around every derived-store rebuild, with the semantic-equality definition (V-2: the natural-key → fields mapping, order-insensitive; never bytes, never identity columns) as the compare's contract. The pattern is a naming, not a code change — the indexer is the reference implementation; Belay names it so the next consumer reaches for it rather than rediscovering it.
+
+---
+
+## §8. The increment chain sketch
+
+Six increments, the dependency spine is linear (each rides the last's landed surface). The pause point is after I4 — the four language-surface increments land, then the two Part-B audit increments follow.
+
+```
+I1  R12 bulk keyed mutation          (unblocks the indexer's ingest)
+I2  the taint predicates             (contains/contains_fold accept taint; .html() stays the render seam)
+I3  max/min String                   (min_by/max_by over the Ordered domain; sum/avg stay Int)
+I4  the collections + the fold design (sort_by/descending/tail/slice land; fold designed-not-built)
+I5  the diagnostics audit            (every E-code names the repair; the exit-class reconciliation)
+I6  the gate audit + the pattern docs (populated-row coverage per family; the dual-compare pattern)
+```
+
+The indexer unblocks after **I1** (its ingest rides the bulk keyed surface); its brief verb is one call after **I3**; its search filter compiles without `.html()` after **I2**. I4's windowing serves its timeline/pagination.
+
+---
+
+## §9. Open questions
+
+- **OQ-1 — the taint-predicate breadth.** The ruling names `contains`; the design generalizes to the String *predicate* family (`contains`, `contains_fold`, `starts_with`, `ends_with` — the `Bool`-returning, content-free results) by the same "comparisons on tainted data produce untainted booleans" property. Owner decision: extend to the full predicate family (recommended — one property, one rule) or ship `contains`/`contains_fold` alone and extend later. The design is written family-wide; trimming to two is a one-line check-split change.
+- **OQ-2 — `delete_for_key`'s bulk result shape.** `Result<Unit, DbError>` (all-or-nothing, no count — the design's choice) vs `Result<Int, DbError>` (deleted count, which contradicts all-or-nothing). The design picks `Unit`; the owner confirms or overrides in I1's first commit.
+- **OQ-3 — the `sort_by` projection type.** `sort_by(f: T -> K)` (a function projection, the general form) vs `sort_by(.field)` (an atom selector, the aggregate-family's `.field` shape). The design picks the function projection (it sorts *any* `List<T>`, not just rows); the atom form is a later sugar if a consumer names it. Owner confirms the function spelling in I4.
+- **OQ-4 — where the "names the repair" standard lives.** A new `diagnostics` block vs a checker-block paragraph. The design leans to the checker block (the E-code machinery already lives there); the increment decides.
+
+---
+
+## §10. Sanity
+
+- **Every ruling has a section.** R1→§2, R2→§3, R3→§4, R4→§5, R5→§6, R6→§7. The fold design (§5.2) is the one designed-but-deferred item; the `sanitize` verb (§3) is the other deferred, with its reason recorded.
+- **The one-idiom rule holds throughout.** Bulk keyed mutation extends the *collection form* (no second verb); the taint predicates make the *first instinct* work (no sanitize verb added); the aggregates name *per-verb* domains (no family least-common-denominator); the collections add one spelling per direction (no boolean flag). The deferred items are deferrals of *absence*, not competing idioms.
+- **Every citation is HEAD-verified** at `33a9bee`: `insert_for`'s `Row | List<Row>` (BUILTINS.md:181), `upsert_for`/`delete_for_key` single forms (BUILTINS.md:195/180), `contains` byte-exact (BUILTINS.md:88, interp/strmethods.go:70), `.html()` the five-char escape (BUILTINS.md:90), the Ordered String fragment (check/check.go:1623, `EG-3`), the `E_AGG_TYPE` Int-only value field (check/scope.go:1185), the chunked per-call-ID transaction (`mintBatch`/`chunkBulkRows`, interp/dbcore.go:1067/1118), the `--param` argv binding (cmd/belay/run.go), the `E_SECRET_MISSING` docs-exit-4/run-exit-1 mismatch (DIAGNOSTICS.md:95 vs cmd/belay/run.go `return 1` at unlock/`resolveDBDSN`/`resolveDBKey`), the comparison-is-not-a-sink taint property (check/check.go:1642).
+- **The agnosticism rule holds.** Each design is stated from the *general* need (bulk keyed mutation for any idempotent ingest, taint-clean predicates for any filter, Ordered-domain extremes for any temporal maximum, windowing for any timeline/pagination), the indexer named only as witness.
+- **The C-tier boundary.** The interpreter is the reference and the first to land (every increment below is interpreter-first). The C-parity audit's matrix (`.redteam/design-c-parity-audit.md`, amendment `3e1c56e` — the record-surface rows the interpreter gained) *grows* by this arc's surfaces: the compiled `bel_collection_call`/`bel_str_*` family does not yet carry `contains_fold`, the keyed bulk op, or the String `min`/`max` — each is a named C-parity cell that *skips with an honest name* until the C-parity arc reaches it, exactly as the record-surface arc's surfaces did. No C work lands in this arc; the boundary is documented, not silently widened.
+
+---
+
+## §11. THE BUILD PLAN
+
+Six increments, the storage-arc §7 standard: file-level work lists, per-increment gates, commit messages, risk registers with named catching tests, the dependency spine + pause points, and sizing pin-surface-led (the 3–6× lesson: the *pins* are the budget — every record-surface increment ran 3–6× its LOC-based step estimate).
+
+### The sizing rule (pin-surface-led)
+
+Estimate each increment by its *pin surface* (the fixtures + sidecars + generated-doc regen it must touch), not its LOC. A verb that is ~40 lines of interpreter + checker may carry 8–12 corpus fixtures, a C-tier twin, a differential cell, and a BUILTINS/GRAMMAR/DIAGNOSTICS regen — that surface, not the code, is the work. Budget each increment at its pin-surface count × the 3–6× factor, and STOP after each (the resumable-chain rule).
+
+---
+
+### I1 — R12 bulk keyed mutation
+
+**Files.**
+- `builtins/builtins.go` — `upsert_for` signature → `Row | List<Row>`; `delete_for_key` → `K | List<K>`.
+- `internal/dbproto/` — `OpDeleteForKey` gains `Keys []Value` (or a `Rows`-parallel `Keys` collection); `OpUpsertFor` gains the collection framing; the wire codec carries it.
+- `interp/dbcore.go` — `UpsertFor`/`DeleteForKey` ride `mintBatch`/`chunkBulkRows`-style framing (per-call-ID, all-or-nothing, rollback naming the batch-relative record/key); the sandbox twins (`BulkUpsertFor`/`BulkDeleteForKey`) in `interp/scratchdb.go`.
+- `interp/rowstore.go` — the seam's bulk keyed methods.
+- `cmd/belay-db/` and `cmd/belay-db-pg/` — the children's per-call cross-frame transaction for the keyed ops (the existing insert-bulk tx generalized); the rollback naming the record.
+- `interp/db_multischema_test.go` + a new `interp/db_bulk_keyed_test.go` — the bulk upsert/delete round-trip, the all-or-nothing pin (a mid-batch failing record rolls the whole call, the rollback names it).
+- `testdata/redteam/` — new fixtures `bulk_upsert_*`, `bulk_delete_key_*` with `.belay.expect` sidecars.
+- `docs/BUILTINS.md`, `docs/GRAMMAR.md` (the signature + the E2BIG disposition note), `docs/agent/blocks/db.md` (the bulk keyed surface), the corpus-count pin's four surfaces (README, gates block, skill.go, AGENT-INDEX) when the count moves.
+
+**Gates.** `go build ./...`; `go test -count=1 -timeout 30m ./...` (full suite — the db + parity surface); `go vet ./...`; `go run ./cmd/belay test` (corpus, the new fixtures counted); `go run ./sitegen`.
+
+**Commit.** `db: the keyed verbs take collections — upsert_for/delete_for_key ride the chunked per-call transaction, the E2BIG ingress subsumed`.
+
+**Risk register (named catching tests).**
+- *A bulk upsert half-applies under a mid-batch failure* → `interp/db_bulk_keyed_test.go`'s all-or-nothing pin (a crafted failing record rolls the whole call and names it).
+- *The bulk delete silently drops an out-of-scope key* → the scoped-key pin (a foreign-owned key answers exactly like a missing one; a denied delete never removes a row beside).
+- *The children's transaction diverges across dialects* → the parity cell (the same op sequence against both children, byte-identical).
+
+**Unblocks:** the indexer's ingest rides `upsert_for(p, [r…])`.
+
+---
+
+### I2 — the taint predicates
+
+**Files.**
+- `builtins/builtins.go` — `String.contains_fold` (new predicate verb, `Bool`).
+- `check/check.go` — the `String`-method dispatch accepts `Tainted` receivers/arguments for the predicate family (`contains`, `contains_fold`, and by OQ-1 `starts_with`/`ends_with`); the `Bool` result is clean.
+- `interp/strmethods.go` — `contains_fold` (ASCII case-fold via `mapASCII` on both sides, one comparison, no allocation); the existing `contains` unchanged at runtime (taint is erased).
+- `backend/runtime/runtime.c` + `backend/emit.go` — `bel_str_contains_fold` beside `bel_str_contains`; the C-tier taint note (taint is static, both lower to the same tag).
+- `check/taint_test.go` (or the existing taint unit) — the tainted-receiver/argument acceptance, the clean-`Bool` result, the `.html()`-still-the-only-content-seam pin.
+- `testdata/redteam/` — `tainted_contains_*` fixtures (the search-filter shape compiles without `.html()`).
+- `docs/BUILTINS.md`, `docs/GRAMMAR.md` (the taint-predicate property + the deferred `sanitize` note).
+
+**Gates.** Full suite (the checker surface — `check/` + `interp/` + the backend differential for `contains_fold`).
+
+**Commit.** `check: the taint predicates take tainted receivers — contains/contains_fold return untainted booleans, .html() stays the render seam`.
+
+**Risk register.**
+- *Taint leaks through a predicate into content* → the clean-`Bool`-result pin (the result type is `Bool`, no content, so no leak path exists — pinned, not asserted).
+- *`contains_fold` diverges from `lower`-then-`contains` on ASCII edge cases* → the differential cell over a non-ASCII/edge corpus (byte-identical to the two-step form where the two-step is checkable).
+
+**Unblocks:** the search filter compiles without `.html()`.
+
+---
+
+### I3 — `max_by`/`min_by` over String
+
+**Files.**
+- `check/scope.go` — `checkAggSchema` splits on the method: `min_by`/`max_by` (and scalar `min`/`max`) accept `Int` *or* `String`; `sum_by`/`avg_by` stay `Int` (`E_AGG_TYPE` keeps firing, with the verb's domain named).
+- `interp/` — the aggregate fold's min/max compare over String (the existing `keyCompare` path — `List.min`/`List.max` already prove it).
+- `check/scope_test.go` — the String-value acceptance, the `sum_by`-over-String refusal (E_AGG_TYPE preserved), the return-type `Map<String, String>`.
+- `testdata/redteam/` — `max_by_string_*` fixtures (the brief-verb shape: `max_by_for(p, .topic, .date)` one call).
+- `docs/BUILTINS.md`, `docs/GRAMMAR.md` (the "each verb states its domain" family rule + the ISO-date-orders-as-strings note).
+
+**Gates.** Full suite (check + interp aggregate surface).
+
+**Commit.** `check: min_by/max_by fold the Ordered domain — String extremes, Int-only arithmetic, each verb states its domain`.
+
+**Risk register.**
+- *String `sum_by` sneaks in* → the `check/scope_test.go` refusal pin (`E_AGG_TYPE` over String, verbatim).
+- *A String min/max returns a non-canonical extreme on ties* → the tie-order pin (the shared `keyCompare` stability, byte-identical to `List.min`/`List.max`).
+
+**Unblocks:** the indexer's brief verb is one call.
+
+---
+
+### I4 — the collections + the fold design
+
+**Files.**
+- `builtins/builtins.go` — `sort_by`, `sort_desc`, `sort_by_desc`, `tail`, `slice` (the five verbs; `fold` is *designed not added*).
+- `interp/collections.go` — the five cases in `callCollection` (stable-sort + `keyCompare`; `tail` clamp; `slice` window with the `LookupError` Result).
+- `backend/runtime/runtime.c` + `backend/emit.go` — the C twins for the five verbs; the differential cells.
+- `check/` — the method table + the `Ordered`-projection check (`sort_by(f)` where `f: T -> K`, `K : Ordered`).
+- `interp/collections_test.go` + `check/` unit tests.
+- `testdata/redteam/` — `collection_sort_*`/`tail_slice_*` fixtures.
+- `.redteam/design-consumer-feedback.md` — §5.2 (the fold design) is *already* this document's §5.2; the increment cross-references it as the executed-deferred design.
+- `docs/BUILTINS.md`, `docs/GRAMMAR.md`.
+
+**Gates.** Full suite (check + interp + the backend differential).
+
+**Commit.** `builtins: the windowing collection verbs land — sort_by/descending/tail/slice; the fold design recorded deferred`.
+
+**Risk register.**
+- *`tail`/`slice` crash on out-of-range* → the clamp + `LookupError` pins (an over-`tail` is the whole list; an out-of-range `slice` start is `Result.err`).
+- *`sort_by` over a non-`Ordered` key type-checks* → the `K : Ordered` check pin (`E_TYPE` naming the domain).
+
+---
+
+### I5 — the diagnostics audit
+
+**Files.**
+- `errors/errors.go` — the counter-example fixes (the prefix-`?` hint, the `--world`-demo message, the `E_SECRET_MISSING` exit-class reconciliation, the child-refusal pointer → `belay secrets init`).
+- `cmd/belay/run.go` / `cmd/belay/main.go` / `cmd/belay/diagnostics.go` — the exit-class reconciliation (the docs registry vs the run door's actual returns).
+- `cmd/belay/db_key.go` / `cmd/belay/db_dsn.go` — the seal-key/Dsn refusal wording.
+- `docs/DIAGNOSTICS.md` (regen via `go run ./cmd/belay diagnostics --markdown`), `docs/REFERENCES.md` (regen after — diagnostics-then-refs).
+- `docs/agent/blocks/checker.md` (or a new `diagnostics` block) — the "names the repair" standard as the rule for new codes.
+- The audit table (every E-code scored) in this document's increment close.
+
+**Gates.** Full suite + the regen parity tests (`TestDiagnosticsGenerated`, `TestReferencesGenerated`).
+
+**Commit.** `errors: the diagnostics audit — every E-code names the repair; the exit-class mismatch reconciled`.
+
+**Risk register.**
+- *An exit-class edit breaks the regen parity* → `TestDiagnosticsGenerated` (the regen'd DIAGNOSTICS.md must match the registry).
+- *A message edit breaks a pinned fixture's expected text* → the corpus re-pin (the `.expect` sidecars that assert a diagnostic's text, e.g. the `db_secret_lint_advisory` `claims` array).
+
+---
+
+### I6 — the gate audit + the pattern docs
+
+**Files.**
+- `testdata/redteam/` — the populated-row seeds added where a per-row branch had no populated case (the gap table's fixes), each `.belay.expect` re-pinned.
+- `cmd/belay/` — any populated-row regression gate that codifies the *audit* (the "every family has a populated case" invariant, in the `corpus_count_pin_test.go` pattern if mechanical).
+- `docs/` — the dual-compare pattern note (pre-drift + post-convergence, the V-2 semantic-equality contract) + the db-block pointer.
+- The audit's gap table in this document's increment close.
+
+**Gates.** Full suite; `go run ./cmd/belay test` (the corpus with the new populated cases); `go run ./sitegen`.
+
+**Commit.** `redteam: the gate audit — populated-row coverage per family — and the dual-compare pattern documented`.
+
+**Risk register.**
+- *A populated seed changes a fixture's verdict* → the `.expect` re-pin + the verdict-diff gate (a verdict change fails loudly — the populated case is a deliberate, re-pinned change, never silent).
+
+---
+
+### Definition of done (this arc)
+
+1. **The indexer's ingest rides the bulk keyed surface** (`upsert_for(p, [r…])`, one call, all-or-nothing) — I1.
+2. **The search filter compiles without `.html()`** (the tainted `contains`/`contains_fold` predicate) — I2.
+3. **The brief verb is one call** (`max_by_for(p, .topic, .date)` over String) — I3.
+4. **Every E-code names the repair** (the audit's table is empty of unfixed shortfalls; the standard is the rule for new codes) — I5.
+5. **Every corpus family has populated coverage** (the gate audit's gap table is empty) — I6.
+6. **The dual-compare pattern is documented** as a house pattern — I6.
+
+**The C-tier boundary (cross-referenced).** Every increment is interpreter-first; the compiled tier's matrix (`.redteam/design-c-parity-audit.md`, amendment `3e1c56e`) gains named skip-cells for this arc's surfaces (`contains_fold`, the keyed bulk op, the String `min`/`max`) — honest names, closed when the C-parity arc reaches them, never silent drift.
+
+---
+
