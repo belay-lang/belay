@@ -29,3 +29,6 @@ coverage.out
 # The human's local secret store (SE-2a): values are sealed at rest, but the
 # file has no place in a repository at all.
 .belay-secrets
+
+# generated check-run artifact (obligations ledger from a foreign CWD)
+obligations.json
