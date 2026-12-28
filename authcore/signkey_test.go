@@ -4,8 +4,10 @@ import (
 	stderrors "errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	belayerr "github.com/belay-lang/belay/errors"
 )
@@ -55,6 +57,65 @@ func TestKeyFromSupervisorFD(t *testing.T) {
 	}
 	if string(loaded.Key) != string(want) {
 		t.Fatal("fd key bytes differ")
+	}
+}
+
+// TestReadFDFinalizerClosesOnlyTheDup reproduces the fd-reuse hazard. os.NewFile
+// arms a finalizer that closes the wrapped descriptor number when the wrapper
+// is collected, so readFD must wrap a duplicate and never the borrowed fd. If
+// a stale wrapper survives the first read, its finalizer closes the descriptor
+// number after a later file reclaims it, breaking the second read.
+func TestReadFDFinalizerClosesOnlyTheDup(t *testing.T) {
+	dir := t.TempDir()
+	first := keyBytes('a')
+	firstPath := filepath.Join(dir, "first.key")
+	writeKeyFile(t, firstPath, first, 0o600)
+	f1, err := os.Open(firstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := int(f1.Fd())
+	loaded, err := LoadSigningKey(KeyConfig{Tier: TierLocal, FD: fd})
+	if err != nil {
+		_ = f1.Close()
+		t.Fatalf("first LoadSigningKey: %v", err)
+	}
+	if string(loaded.Key) != string(first) {
+		_ = f1.Close()
+		t.Fatal("first fd key bytes differ")
+	}
+	// Free the borrowed descriptor number, as the supervisor may at any time.
+	if err := f1.Close(); err != nil {
+		t.Fatalf("close first key file: %v", err)
+	}
+	// Reclaim the number with the next file the OS hands out.
+	f2, err := os.CreateTemp(dir, "second-*.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f2.Close()
+	if int(f2.Fd()) != fd {
+		t.Skipf("the freed fd %d was not reclaimed (got %d); cannot exercise the stale-wrapper finalizer", fd, f2.Fd())
+	}
+	second := keyBytes('b')
+	if _, err := f2.Write(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f2.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Force collection of any stale wrapper from the first read; its finalizer
+	// must close only the duplicate, never fd itself.
+	runtime.GC()
+	runtime.GC()
+	runtime.Gosched()
+	time.Sleep(20 * time.Millisecond)
+	loaded, err = LoadSigningKey(KeyConfig{Tier: TierLocal, FD: fd})
+	if err != nil {
+		t.Fatalf("second LoadSigningKey on the reclaimed fd %d: %v", fd, err)
+	}
+	if string(loaded.Key) != string(second) {
+		t.Fatal("second fd key bytes differ")
 	}
 }
 

@@ -241,11 +241,22 @@ func readFD(fd int) ([]byte, error) {
 	if fd < 0 {
 		return nil, belayerr.Key(1, 1, "", "key fd is negative")
 	}
-	f := os.NewFile(uintptr(fd), "belay-signing-key")
+	// Duplicate the borrowed descriptor before wrapping it. os.NewFile arms a
+	// GC finalizer that closes the wrapped descriptor number when the wrapper
+	// is collected, so wrapping the caller's fd directly left a stale wrapper
+	// able to close a later caller's live fd that reused the number. Wrap only
+	// the duplicate; the defer closes the duplicate, and the borrowed fd stays
+	// open for the supervisor.
+	dupfd, derr := dupKeyFD(fd)
+	if derr != nil {
+		return nil, belayerr.Key(1, 1, "", "read key fd "+strconv.Itoa(fd)+": "+derr.Error())
+	}
+	f := os.NewFile(uintptr(dupfd), "belay-signing-key")
 	if f == nil {
+		_ = closeKeyFD(dupfd)
 		return nil, belayerr.Key(1, 1, "", "key fd "+strconv.Itoa(fd)+" is not open")
 	}
-	// Do not Close: the supervisor owns the descriptor and may reuse it.
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxKeyBytes+1))
 	if err != nil {
 		return nil, belayerr.Key(1, 1, "", "read key fd "+strconv.Itoa(fd)+": "+err.Error())
