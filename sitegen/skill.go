@@ -102,6 +102,16 @@ clean position is ` + "`E_TAINT`" + `, a compile error, never a runtime warning.
 @skill_identity@
 ` + "```" + `
 
+The scope edge declares its tenancy kind — ` + "`kind owner`" + ` on the fence above;
+the closed token set is ` + "`owner`" + `, ` + "`org`" + `, ` + "`admin`" + ` (the no-predicate view), and a
+role that reaches the db through a scope with no kind and no legacy mapping
+refuses at check — the zero-row answer is never silent.
+
+Comparison is not a sink: ` + "`contains`" + `, ` + "`contains_fold`" + ` (case-insensitive), ` + "`starts_with`" + `, and
+` + "`ends_with`" + ` admit a ` + "`Tainted<String>`" + ` receiver or argument and answer untainted ` + "`Bool`" + `s —
+tainted data can be inspected, never laundered; content transforms stay
+tainted, and ` + "`.html()`" + ` remains the one taint-to-content seam.
+
 ## Data: scoped verbs only
 
 ` + "`db.scoped(p)`" + ` is the only row view. On a ` + "`DbScope<S>`" + `: ` + "`rows()`" + `, ` + "`row(id)`" + `,
@@ -114,7 +124,30 @@ yours" — the anti-oracle rule. Rows are db-owned opaque values: a program can
 read, update, or delete a row but cannot fabricate one. Empty sets are
 decided, not inherited: ` + "`sum`" + ` and ` + "`count`" + ` are ` + "`0`" + `; ` + "`avg`" + `/` + "`min`" + `/` + "`max`" + ` are
 ` + "`err(LookupError.empty)`" + `. Never count rows in a loop when an aggregate answers
-the value.
+the value. The extreme pair folds the Ordered domain: ` + "`min`" + `/` + "`max`" + ` and the
+grouped ` + "`min_by`" + `/` + "`max_by`" + ` admit ` + "`Int`" + ` or ` + "`String`" + ` byte-lexicographically
+(ISO-8601 dates order as byte strings, so "the latest date per topic" is one
+call), while ` + "`sum`" + `/` + "`avg`" + ` stay Int-only.
+
+The record surface adds three spellings, each the one way for its job. Bulk
+is the collections form, not a second verb: ` + "`db.insert_for(p, [r1, r2])`" + ` inserts
+the list as ONE call, all-or-nothing — a failing record rolls the whole call
+back and names the batch-relative record. A natural key is ` + "`key`" + ` on one field
+(` + "`sku: String key`" + `; a second key field refuses): ` + "`db.upsert_for(p, row)`" + ` is
+insert-or-REPLACE by the key, native-atomic in the store's single statement,
+and it takes the same bulk list form; ` + "`db.row_for_key(p, key)`" + ` reads by it;
+the table-bound handle deletes by it — ` + "`Notes.scoped(p).delete_for_key(key | List<key>)`" + `
+takes NO Principal (the handle is the scope) and admits a runtime-built list.
+Another owner's key answers exactly like a missing one, and the keyed verbs
+on a keyless table refuse at check.
+
+A nullable field is ` + "`?`" + ` on the rows schema (` + "`title: String?`" + `): the record
+literal may omit it, and the omission rides the wire as the key's absence —
+there is no null value to compare against. Reading one requires the
+checker-proven guard: ` + "`when row.has(.title)`" + ` discharges the obligation inside
+the branch, an unguarded read refuses ` + "`E_HAS_GUARD`" + ` naming the exact spelling,
+and aggregates skip absent entries. ` + "`Secret<String>?`" + ` composes — the guard
+leaks presence, never content.
 
 ## Iteration: bounded, exit-less loops
 
@@ -124,6 +157,11 @@ once, in order, effect-only. The counted loop is ` + "`for i in 0..n at_most(N)`
 real trip count above it fails closed. There is no ` + "`break`" + `, ` + "`continue`" + `,
 ` + "`return`" + `, or ` + "`goto`" + `; filter first with a comprehension, and use aggregates
 for values, loops only for effects.
+
+Ordering and windowing are collection verbs, not loop work: ` + "`xs.sort_by(byKey)`" + ` and
+` + "`xs.sort_by_desc(byKey)`" + ` project through a declared same-file fn (typed by name),
+` + "`xs.sort_desc()`" + ` is the no-projection mirror, ` + "`xs.tail(n)`" + ` clamps, and ` + "`xs.slice(start, n)`" + `
+answers ` + "`err(LookupError.out_of_bounds)`" + ` on an out-of-range start.
 
 ## The spine: a pinned runloop
 
@@ -157,6 +195,7 @@ loop — is ` + "`docs/SKILLS.md`" + ` § 5 and ` + "`testdata/apsis_spine.belay
 | ` + "`belay check --headline FILE`" + ` | print the deterministic claim headline (the consent surface) |
 | ` + "`belay proof FILE`" + ` | decide verification conditions with z3; exit 3 is an undecided gate |
 | ` + "`belay run FILE`" + ` | execute ` + "`main`" + ` (or ` + "`--route 'POST /login' --param k=v`" + `) in the sandboxed gym |
+| ` + "`belay run --body-file FILE`" + ` | feed a large request body from a file — the whole file rides one body call under the 1 MiB body cap and the 1024-element array bound (the argv bound does not apply; ` + "`--param`" + ` composes) |
 | ` + "`belay run --events FILE FILE`" + ` | replay a finite runloop trace |
 | ` + "`belay serve --listen 127.0.0.1:8080 FILE`" + ` | open the deployment listener (governed flag, loopback-only) |
 | ` + "`belay build FILE`" + ` | lower to C and emit a binary — routes, runloop, identity, foreigns |

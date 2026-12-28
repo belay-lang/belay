@@ -85,10 +85,18 @@ func snippetCases() []snippetCase {
 // carry a snippet the compiler has not just accepted (or, for the error
 // fences, just refused with the pinned code):
 //
+// One deliberate divergence from the SKILLS.md copy: both scope edges carry
+// the declared tenancy kind (`kind owner`, docs/GRAMMAR.md's kind-clause
+// spelling for the Student scope). SKILLS.md keeps the bare legacy spelling
+// its run-pinned sandbox answers ride; the card's examples state the binding
+// the checker now validates, and the gate passing is the proof the spelling
+// is live.
+//
 //   - skillShapeSnippet is the "shape of a program" fence
-//     (docs/SKILLS.md:44-68): all five declaration kinds in one program.
+//     (docs/SKILLS.md:44-68): all five declaration kinds in one program,
+//     its scope edge declaring `kind owner`.
 //   - skillIdentitySnippet is the login -> scoped-query pair
-//     (docs/SKILLS.md:188-209).
+//     (docs/SKILLS.md:188-209), its scope edge declaring `kind owner`.
 //   - skillBrokenTaintSnippet is the `belay error=E_TAINT` fence
 //     (docs/SKILLS.md:604-609); its repair in the card is prose quoted from
 //     the card itself, so it stays a diagnostic case.
@@ -100,7 +108,7 @@ func snippetCases() []snippetCase {
 // not duplicate every SKILLS.md program.
 const (
 	skillShapeSnippet = `role Student
-scope Student(id: Int) for Student
+scope Student(id: Int) for Student kind owner
 
 type Account {
   owner: String
@@ -125,7 +133,7 @@ route GET /students/count (p: Principal<Student>, db: DbRead) -> Int
 `
 
 	skillIdentitySnippet = `role Student
-scope Student(id: Int) for Student
+scope Student(id: Int) for Student kind owner
 
 route POST /login public
   (session: Session<Guest>, email: Tainted<String>, secret: Tainted<String>,
