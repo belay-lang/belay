@@ -4,6 +4,20 @@ This file is the user-facing summary. The full development record — every
 milestone, decision, and named limitation, M1 → present — is
 [docs/HISTORY.md](docs/HISTORY.md), which is the log this file points at.
 
+## v0.1.7
+
+Released 2026-12-28.
+
+- **Fix** — `authcore`: the signing-key fd is duplicated before wrapping —
+  `os.NewFile`'s finalizer could close borrowed descriptors (the
+  supervisor's fd is never touched; the dup is closed, the borrowed number
+  stays open). fd-key callers: `belay serve --key-fd`, `belay-db`,
+  `belay-db-pg`. (`af6ec70`)
+- **Fix** — `scripts`: the projection's count guard watches main, not the
+  `--all` ref union — a fetched public tag history made the union disjoint
+  (the filter never dropped commits; the guard now checks the invariant it
+  means to check). (`48140d0`)
+
 ## v0.1.6
 
 Released 2026-12-28.
@@ -80,6 +94,8 @@ Released 2026-12-19.
   named soundness retractions, which are their own headline).
 - **Tool** — the `belay` CLI: new verbs, flags, diagnostics, exit codes.
 - **Backend** — the C tier, the runtime, and the compiled serve tier.
+- **Fix** — product defects shipped in a release that need their own
+  version, each entry naming the defect, the repair, and the commit ref.
 - **Compatibility** — breaks and editions; each entry names the migration.
 - **Docs** — the docs/ set and the wiki projection.
 
