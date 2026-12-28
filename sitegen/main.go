@@ -49,10 +49,11 @@ type page struct {
 	Colophon    string // optional footer note; defaults to the content-pages claim
 }
 
-// colophonContent is the shared footer note for every JavaScript-free page.
-// The playground overrides it through page.Colophon because it is the site's
-// one JS page and carries its own on-page exception banner.
-const colophonContent = "Content pages are static: no JavaScript, no analytics, no third-party requests. They render offline."
+// colophonContent is the shared footer note for every content page. The
+// playground overrides it through page.Colophon because it carries its own
+// on-page exception banner; the landing page's copy helper is the one other
+// JavaScript exception, named here.
+const colophonContent = "Content pages are static: no JavaScript except the playground and the landing page's copy helper — no analytics, no third-party requests. They render offline."
 
 // colophonPlayground is the footer note for the one JS page, matching its
 // on-page exception banner: only local checker assets, nothing leaves the page.

@@ -22,6 +22,27 @@
     <section class="agent-strip" aria-label="Agent-first audience">
       <strong>{{.AgentLabel}}</strong>
       <span>{{.AgentText}}</span>
+      <h2>Hand it to your agent</h2>
+      <p>The skill card is the SKILL.md-style distillation of the checked docs — generated from the same verified snippets the build compiles, so it cannot drift from the language. Point your agent's skills directory at it and say “build something in this.”</p>
+      <pre><code id="skill-curl">curl -fsSL https://belay-lang.dev/skill.md -o ~/.claude/skills/belay/SKILL.md</code></pre>
+      <p class="skill-actions">
+        <button type="button" id="copy-skill" class="btn btn-secondary">Copy the install line</button>
+        <a class="btn btn-secondary" href="skill.md" download>Download skill.md</a>
+        <a class="btn btn-secondary" href="install.html">More install options</a>
+      </p>
+      <script>
+      (function () {
+        var b = document.getElementById('copy-skill');
+        if (!b) return;
+        if (!navigator.clipboard || !navigator.clipboard.writeText) { b.hidden = true; return; }
+        b.addEventListener('click', function () {
+          navigator.clipboard.writeText(document.getElementById('skill-curl').textContent).then(function () {
+            b.textContent = 'Copied \u2713';
+            setTimeout(function () { b.textContent = 'Copy the install line'; }, 1500);
+          });
+        });
+      })();
+      </script>
     </section>
 
     <!-- The featured section is the zero-JS build-time exhibit; "Try the

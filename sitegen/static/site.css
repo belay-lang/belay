@@ -260,6 +260,62 @@ a:hover { color: var(--umber); }
   color: var(--pine);
 }
 
+/* The agent card under the strip label: the skill-card install affordance. */
+
+.agent-strip h2,
+.agent-strip > p,
+.agent-strip > pre,
+.agent-strip .skill-actions {
+  flex-basis: 100%;
+}
+
+.agent-strip h2 {
+  margin: 8px 0 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.agent-strip > p:first-of-type {
+  margin: 4px 0 0;
+  max-width: var(--measure);
+}
+
+.agent-strip > pre {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.agent-strip > pre code {
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--ink);
+  background: none;
+  border-radius: 0;
+}
+
+.agent-strip .skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+#copy-skill {
+  font-family: var(--sans);
+  cursor: pointer;
+}
+
 /* ---------- featured checker demo ---------- */
 
 .featured {
