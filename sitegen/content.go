@@ -179,6 +179,11 @@ func landingContent(gate snippetGateResult) *landing {
 				Limit:   `<code>go.auth_core</code> (Argon2id, HMAC sessions) plus <code>packs/belay/auth</code>: login, revocation, device exchange. A trusted foreign still needs a human <code>.belay-audit</code> grant; OIDC is a named rider.`,
 			},
 			{
+				Surface: `<code>belay secrets</code>`,
+				State:   `[today]`,
+				Limit:   `The human's store: <code>init</code>/<code>set</code>/<code>list</code>/<code>get</code>/<code>generate</code> over <code>.belay-secrets</code>, sealed at rest — ciphertext-only on disk, the wrong-passphrase canary refusal, each entry AEAD-bound to its name (a spliced entry refuses as corrupt, not decrypts), empty values refused, and pre-AAD era-1 stores diagnosed as an era mismatch that migrates on write. The <code>Secret&lt;T&gt;</code> anti-oracle refuses leaks at the checker (the corpus's eight leak spellings, plus the build door's honest refusal of secrets-declaring programs), and run/serve unlock a provisioned store fail-closed — key-file or prompt, wrong passphrase is a loud exit, no store is no run. Pinned by <code>secretsstore/secretsstore_test.go</code>, <code>cmd/belay/secrets_cli_test.go</code>, <code>cmd/belay/secrets_unlock_test.go</code>, and the <code>testdata/redteam/secret_*</code> fixtures. The interactive tty prompt is human-only by design — the agent refusal is the contract (the help's standing rule, pinned), not a unit-tested path.`,
+			},
+			{
 				Surface: `<code>belay new</code>`,
 				State:   `[today]`,
 				Limit:   `The golden-path scaffold: stage-and-rename atomic, toolchain pin stamped at birth. The template is a small skeleton, versioned with the language.`,
