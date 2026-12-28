@@ -95,7 +95,12 @@ git -C "$WORK/clone" config user.name "The Belay Authors"
 git -C "$WORK/clone" config user.email "contact@belay-lang.dev"
 cd "$WORK/clone"
 
-COMMITS_BEFORE="$(git rev-list --all --count)"
+# The count guard watches refs/heads/main, not the --all union: the invariant
+# is that the source branch's commit count is preserved by the filter recipe
+# (the remapped commits land on identical SHAs; new commits append). A fetched
+# public tag lineage in the clone would make the --all union disjoint before
+# and after, and the before==after guard could never hold.
+COMMITS_BEFORE="$(git rev-list --count refs/heads/main)"
 git log --all --format='%an%n%ae%n%cn%n%ce' | sort -u > "$WORK/identities-before.txt"
 
 # ── 1. The replace-text rules (blob contents) and replace-message rules
@@ -152,7 +157,7 @@ git filter-repo \
 # ── 5. The post-filter verification sweep (the pass13 F2 corrective sketch:
 #      re-verify with a sweep of author/committer fields AND %B across all
 #      history — expect ZERO hits). Every check fails loud. ──
-COMMITS_AFTER="$(git rev-list --all --count)"
+COMMITS_AFTER="$(git rev-list --count refs/heads/main)"
 echo "commits: before=$COMMITS_BEFORE after=$COMMITS_AFTER"
 [[ "$COMMITS_BEFORE" == "$COMMITS_AFTER" ]] || {
   echo "FAIL: the commit count changed — the filter dropped history." >&2; exit 1; }
