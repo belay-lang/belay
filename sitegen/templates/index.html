@@ -24,7 +24,7 @@
       <span>{{.AgentText}}</span>
       <h2>Hand it to your agent</h2>
       <p>The skill card is the SKILL.md-style distillation of the checked docs — generated from the same verified snippets the build compiles, so it cannot drift from the language. Point your agent's skills directory at it and say “build something in this.”</p>
-      <pre><code id="skill-curl">curl -fsSL https://belay-lang.dev/skill.md -o ~/.claude/skills/belay/SKILL.md</code></pre>
+      <pre><code id="skill-curl">mkdir -p ~/.claude/skills/belay &amp;&amp; curl -fsSL https://belay-lang.dev/skill.md -o ~/.claude/skills/belay/SKILL.md</code></pre>
       <p class="skill-actions">
         <button type="button" id="copy-skill" class="btn btn-secondary">Copy the install line</button>
         <a class="btn btn-secondary" href="skill.md" download>Download skill.md</a>
