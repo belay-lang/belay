@@ -193,16 +193,24 @@ echo "removed-path sweep: clean"
 # The scan-definition artifacts (scripts/, .mailmap, .github/workflows/) carry
 # the private strings by design to define the sweep, so they are OUT of the
 # sweep — same as scrub-scan.sh's surface rule. Anything else still fails loud.
+# AMENDED 2026-12-29 (owner ruled): the two bare repo-slug forms —
+# dfgoodfellow2/belay-lang (install.sh's REPO default) and dfgoodfellow2/Yaleb
+# (the launch article's repo coordinates) join the exemption.
+# repo slugs are public by nature (the mailmap ruling: the account stays
+# attached where public by nature — the repo URL's path); keep this list
+# LITERAL — a wildcard would exempt ~/... home paths
 SURVIVING_USERNAME="$(git grep -n 'dfgoodfellow2' HEAD -- ':!scripts' ':!.mailmap' ':!.github/workflows' \
   | grep -v -e 'github\.com/dfgoodfellow2/belay-lang' \
-            -e 'raw\.githubusercontent\.com/dfgoodfellow2/belay-lang' || true)"
+            -e 'raw\.githubusercontent\.com/dfgoodfellow2/belay-lang' \
+            -e 'dfgoodfellow2/belay-lang' \
+            -e 'dfgoodfellow2/Yaleb' || true)"
 if [[ -n "$SURVIVING_USERNAME" ]]; then
   echo "FAIL: the private username survives in the filtered tree (above; outside" >&2
-  echo "      the scan-exempt recipe artifacts and the exempt public repo URL)." >&2
+  echo "      the scan-exempt recipe artifacts and the exempt public repo URL/slug forms)." >&2
   printf '%s\n' "$SURVIVING_USERNAME" >&2
   exit 1
 fi
-echo "tree sweep: clean (the public repo URL github.com/dfgoodfellow2/belay-lang and its raw.githubusercontent.com form are the ruled exemptions)"
+echo "tree sweep: clean (the public repo URL github.com/dfgoodfellow2/belay-lang, its raw.githubusercontent.com form, and the two bare repo slugs are the ruled exemptions)"
 
 echo "sweep: run 'go build ./... && go test -count=1 ./...' in $WORK/clone before the flip — the filtered tree must stay green."
 
