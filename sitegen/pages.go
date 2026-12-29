@@ -214,6 +214,12 @@ var blogMeta = map[string]blogPostMeta{
 		Title:   "Belay is public — the first receipts are in.",
 		Summary: "The flip (2026-12-19), the red team's three examples, the two onboarding tests (3/5 then 4/5), what landed on 2026-12-20, Rattle (released 2026-12-17) at a different layer, and the falsifiable thesis.",
 	},
+	"2026-12-29-first-real-program": {
+		Slug:    "2026-12-29-first-real-program",
+		Date:    "2026-12-29",
+		Title:   "We built a language for agent-written backends. Then we gave it a real job.",
+		Summary: "A backend where the code is agent-written and the safety is structural — with receipts, and an honest line where the guarantees stop.",
+	},
 }
 
 // blogPost is one rendered blog post: the metadata plus the goldmark-rendered
