@@ -239,7 +239,7 @@ jobs:
           ## Install
 
           ```sh
-          curl -fsSL https://raw.githubusercontent.com/belay-lang/belay/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/dfgoodfellow2/belay-lang/main/install.sh | sh
           ```
 
           or grab a binary from the assets below and verify it against `SHA256SUMS`.
@@ -262,7 +262,15 @@ jobs:
           - `belay serve` binds loopback only in v1 — see docs/DEPLOY.md for the
             container and systemd paths.
           EOF
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${GITHUB_REF_NAME}" \
-            --notes-file "${notes}"
+          # Idempotent on a projection re-run: after a force-replaced tag the
+          # release already exists, so create would error and redden the job.
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes-file "${notes}"
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes-file "${notes}"
+          fi
           gh release upload "${GITHUB_REF_NAME}" dist/belay-* dist/SHA256SUMS --clobber
