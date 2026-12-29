@@ -77,7 +77,7 @@ trap 'rm -rf "$TMPDIR_INST"' EXIT
 
 base="https://github.com/${REPO}/releases/latest/download"
 echo "install.sh: downloading ${asset} from ${REPO} (latest release)"
-fetch "${base}/${asset}" "${TMPDIR_INST}/belay"
+fetch "${base}/${asset}" "${TMPDIR_INST}/${asset}"
 fetch "${base}/SHA256SUMS" "${TMPDIR_INST}/SHA256SUMS"
 
 # Verify before install. sha256sum is GNU coreutils (linux); macOS ships shasum.
@@ -94,7 +94,7 @@ else
 fi
 
 mkdir -p "$INSTALL_DIR"
-mv "${TMPDIR_INST}/belay" "${INSTALL_DIR}/belay"
+mv "${TMPDIR_INST}/${asset}" "${INSTALL_DIR}/belay"
 chmod +x "${INSTALL_DIR}/belay"
 
 case ":$PATH:" in
