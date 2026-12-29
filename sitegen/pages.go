@@ -1278,7 +1278,7 @@ func installPage() page {
 		Path:        "install.html",
 		Template:    "install.html",
 		Title:       "Install",
-		Description: "Install the Belay compiler with go install, release binaries (ships at the public flip), the Docker image, scaffold a checked, pinned, runnable project with belay new, and install your agent's skill card with one copy-paste curl.",
+		Description: "Install the Belay compiler with go install, release binaries, the Docker image, scaffold a checked, pinned, runnable project with belay new, and install your agent's skill card with one copy-paste curl.",
 	}
 }
 
