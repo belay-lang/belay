@@ -1,11 +1,11 @@
 #!/bin/sh
 # install.sh — the curl|sh installer for linux and macOS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/dfgoodfellow2/belay-lang/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/belay-lang/belay/main/install.sh | sh
 #
 # Honest caveats — state, not aspiration:
 #
-# (a) This downloads from GitHub Releases (github.com/dfgoodfellow2/belay-lang).
+# (a) This downloads from GitHub Releases (github.com/belay-lang/belay).
 #     It works when the repository is public and a release with binary assets
 #     exists. If no release exists it fails loudly at the download step —
 #     a loud refusal, never a silent half-install.
@@ -16,7 +16,7 @@
 
 set -eu
 
-REPO="${BELAY_REPO:-dfgoodfellow2/belay-lang}"
+REPO="${BELAY_REPO:-belay-lang/belay}"
 INSTALL_DIR="${BELAY_INSTALL_DIR:-$HOME/.local/bin}"
 
 os="$(uname -s)"

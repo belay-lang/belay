@@ -239,7 +239,7 @@ jobs:
           ## Install
 
           ```sh
-          curl -fsSL https://raw.githubusercontent.com/dfgoodfellow2/belay-lang/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/belay-lang/belay/main/install.sh | sh
           ```
 
           or grab a binary from the assets below and verify it against `SHA256SUMS`.

@@ -16,7 +16,7 @@
       <p class="path-no">Path 2</p>
       <h2 id="path-release">Release binaries</h2>
       <p><strong>Binaries ship now.</strong> The release workflow (<code>.github/workflows/release.yml</code>) and the installer (<code>install.sh</code>) are in the repository; every tag cross-compiles <code>belay-&lt;os&gt;-&lt;arch&gt;</code> for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, and windows/amd64, and smokes linux/amd64, darwin/arm64, and windows/amd64 on matching hosted runners (<code>belay check</code> on the pinned showcase fixture and <code>belay test</code> over the red-team corpus) before publishing the binaries and <code>SHA256SUMS</code>.</p>
-      <pre><code>curl -fsSL https://raw.githubusercontent.com/dfgoodfellow2/belay-lang/main/install.sh | sh</code></pre>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/belay-lang/belay/main/install.sh | sh</code></pre>
       <p><code>install.sh</code> supports Linux and macOS, verifies every downloaded byte against the release's <code>SHA256SUMS</code>, and lands the binary in <code>~/.local/bin</code>; <code>install.sh --system</code> installs to <code>/usr/local/bin</code>. Windows ships a <code>windows/amd64</code> binary to download by hand (winget/scoop are named follow-ups). <code>z3</code> is not bundled in any release artifact: <code>belay check</code> works z3-free on its decidable fragment, and <code>belay proof</code> needs <code>z3</code> on the host (APT/Homebrew), reporting claims outside its reach as UNKNOWN — never proven.</p>
       <p>The release also builds nfpm packages from <code>nfpm.yaml</code> — <code>.deb</code>, <code>.rpm</code>, and <code>.apk</code> for linux/amd64 (arm64 packaging is a named follow-up) — published alongside the same checksums.</p>
     </section>
@@ -39,7 +39,7 @@
       <pre><code>belay new &lt;name&gt;</code></pre>
       <p class="scaffold-lede"><strong>Checked, pinned, runnable — it is the hello world.</strong></p>
       <p><code>belay new &lt;name&gt;</code> emits the golden path as a checked, pinned, runnable skeleton — a scoped CRUD resource, a minimal pinned runloop, and a sample trace — with the project manifest (<code>belay.toml</code>) and its toolchain pin recorded at birth, a project <code>README.md</code>, and the agent cards: <code>AGENTS.md</code> (the project's rules) and <code>CLAUDE.md</code> (the one-line pointer to it). The tree is staged and renamed atomically, and the generator generates the pin and checks its own output: if the skeleton is not check-green, the command exits nonzero and leaves no <code>&lt;name&gt;/</code> directory on disk.</p>
-      <p>Editor support: the TextMate grammar and a VS Code extension with check-on-save diagnostics live in <a href="https://github.com/dfgoodfellow2/belay-lang/blob/main/editors/README.md"><code>editors/</code></a> — the LSP is Tier 4 ([planned]).</p>
+      <p>Editor support: the TextMate grammar and a VS Code extension with check-on-save diagnostics live in <a href="https://github.com/belay-lang/belay/blob/main/editors/README.md"><code>editors/</code></a> — the LSP is Tier 4 ([planned]).</p>
       <p>Then follow the <a href="tour.html">Tour</a> for a richer worked example of the same shape, or read the <a href="docs.html">docs</a>.</p>
       <p>Running it in earnest — the Docker path, the bare-binary + systemd path, and the honest limits — is covered by the deploy guide: <a href="docs/DEPLOY.md">raw markdown</a> (listed in the <a href="docs.html">docs index</a>).</p>
     </section>
