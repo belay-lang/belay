@@ -220,6 +220,12 @@ var blogMeta = map[string]blogPostMeta{
 		Title:   "We built a language for agent-written backends. Then we gave it a real job.",
 		Summary: "A backend where the code is agent-written and the safety is structural — with receipts, and an honest line where the guarantees stop.",
 	},
+	"2026-12-30-yaleb-index": {
+		Slug:    "2026-12-30-yaleb-index",
+		Date:    "2026-12-30",
+		Title:   "Yaleb: an agent-built index over a living vault",
+		Summary: "What Yaleb is, what building it taught the language, and where it stands.",
+	},
 }
 
 // blogPost is one rendered blog post: the metadata plus the goldmark-rendered
